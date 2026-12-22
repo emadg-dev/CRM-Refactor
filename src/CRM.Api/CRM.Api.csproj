@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Crm.Core\CRM.Core.csproj" />
+    <ProjectReference Include="..\Crm.Infrastructure\CRM.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
