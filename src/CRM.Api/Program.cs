@@ -1,8 +1,13 @@
+using CRM.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+builder.Services.AddDbContext<CrmDbContext>(o =>
+    o.UseSqlServer(builder.Configuration.GetConnectionString("Crm")));
 
 var app = builder.Build();
 
