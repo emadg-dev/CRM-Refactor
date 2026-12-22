@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/Crm.Api/">
+    <Project Path="src/Crm.Api/CRM.Api.csproj" />
+  </Folder>
+  <Folder Name="/src/Crm.Core/">
+    <Project Path="src/Crm.Core/CRM.Core.csproj" />
+  </Folder>
+  <Folder Name="/src/Crm.Worker/">
+    <Project Path="src/Crm.Worker/CRM.Worker.csproj" />
+  </Folder>
+</Solution>
