@@ -1,4 +1,4 @@
-﻿# agents.md — CRM Refactor Engineering Guide
+# agents.md — CRM Refactor Engineering Guide
 
 > This file is the repository-level working contract for AI agents and developers. Read it before inspecting or changing code. The detailed lifecycle notes under `docs/activity-lifecycle/` and the test/implementation plans are local working documents and are intentionally excluded from Git.
 
@@ -153,6 +153,7 @@ The current Expansion migration's generated `Down()` drops the new tables, index
   `dotnet ef database update 20261223115634_ExpandActivityDeliveryOutbox --project src/Crm.Infrastructure/CRM.Infrastructure.csproj --startup-project src/CRM.Api/CRM.Api.csproj --context CrmDbContext`
 - EF CLI uses the startup project's configured connection string unless explicitly overridden by application configuration. Verify the resolved server and database before running.
 - Never put credentials in command history, commits, docs or logs. Prefer User Secrets or environment variables over committed appsettings credentials.
+- For local Visual Studio debugging, `src/CRM.Api/appsettings.Development.json` is git-ignored and may hold the local connection string. A placeholder template is tracked as `appsettings.Development.example.json`. Set the launch profile environment to `Development` and start the Compose SQL Server first; from the host, use `localhost,1434`. Environment variables override JSON configuration.
 - After applying, verify `__EFMigrationsHistory`, table/column/index definitions and row counts. Confirm existing legacy rows remain unchanged.
 - Do not apply a migration automatically during application startup in shared environments.
 
@@ -197,7 +198,7 @@ Before committing:
 5. **Stage 4 — Notification and Webhook consumers, retries and compatibility flags.**
 6. **Stage 5 — Backfill, reconciliation, controlled replay and verification.**
 7. **Stage 6 — SQL Server integration, concurrency and end-to-end tests.**
-8. **Stage 7 — Docker Compose, README and architecture/runbook documentation:** partially implemented; the API + SQL Server Compose baseline is available, while Worker/RabbitMQ and the remaining docs are open.
+8. **Stage 7 — Docker Compose, README and architecture/runbook documentation:** Compose now includes SQL Server, db-init, the one-shot EF migrator and API; Worker/RabbitMQ and the remaining docs are open.
 
 ## 9. Required collaboration behavior
 
@@ -216,27 +217,30 @@ Before committing:
 The initial local container setup is implemented for the current executable scope:
 
 - sqlserver: SQL Server 2022 Developer, persisted in the named volume crm_sql_data.
-- db-init: waits for SQL Server and creates an empty database named Crm if it does not exist. It does not run EF migrations or import an existing host database.
-- api: built from the root Dockerfile using .NET 10 SDK/runtime images; waits until db-init completes successfully.
+- db-init: waits for SQL Server and creates an empty database named Crm if it does not exist. It does not import an existing host database.
+- migrator: a one-shot .NET console app that runs `CrmDbContext.Database.MigrateAsync()` against the Compose Crm database. It exits successfully when there are no pending migrations.
+- api: built from the root Dockerfile using .NET 10 SDK/runtime images; waits until migrator completes successfully.
 - Host SQL port is 1434 to avoid colliding with an existing SQL Server listening on localhost,1433. Connect from the host with localhost,1434; containers connect to sqlserver,1433.
 - API is exposed at http://localhost:8080. OpenAPI is available at /openapi/v1.json in Development.
 - SA_PASSWORD is loaded from the ignored root .env; .env.example is a template. Never commit .env.
 - The compose connection string uses the internal service DNS name sqlserver, not localhost.
 - src/CRM.Api/appsettings.json must not contain database credentials or a connection string. The API reads ConnectionStrings__Crm from environment variables (standard .NET configuration mapping). Docker Compose injects it from the ignored root .env. For local dotnet run, set $env:ConnectionStrings__Crm in the shell or use .NET User Secrets; .env is loaded automatically by Docker Compose, not by dotnet run.
-- No migration is automatically applied at startup. Apply the reviewed SQL migration separately to the intended database.
+- EF migrations are applied by the dedicated one-shot `migrator` Compose service before API startup, not by API startup itself. This automatic migration behavior is scoped to the isolated local Compose database on host port 1434; never point this Compose stack at the host SQL Server on port 1433 or a production/unknown database.
+- The migrator uses the EF migration assembly in CRM.Infrastructure and applies pending migrations through `Database.MigrateAsync()`. Inspect migration code and target connection before running Compose. The current Baseline migration conditionally creates simplified legacy tables when absent; it does not validate an existing legacy schema.
 - The compose stack intentionally excludes CRM.Worker and RabbitMQ until the Worker has an executable entry point and the messaging integration is implemented.
 
 Commands from the repository root:
 
 ```powershell
 docker compose config
-docker compose build api
+docker compose build migrator
 docker compose up -d
 docker compose ps
+docker compose logs -f migrator
 docker compose logs -f api
 docker compose down
 ```
 
  docker compose down preserves the named SQL volume. docker compose down -v deletes the container database volume and is destructive.
 
-Important: the SQL Server inside Compose is a separate instance. The existing database at localhost,1433 is not copied into it. The first run creates a new, empty Crm database; it must be migrated and seeded separately if this container database is the intended target.
+Important: the SQL Server inside Compose is a separate instance. The existing database at localhost,1433 is not copied into it. The first run creates a new Crm database and the migrator applies the pending EF migrations automatically; no legacy data is copied or seeded.

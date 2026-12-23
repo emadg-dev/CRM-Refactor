@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Local development settings (may contain credentials)
+src/CRM.Api/appsettings.Development.json

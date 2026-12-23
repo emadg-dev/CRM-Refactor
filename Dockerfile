@@ -1,13 +1,20 @@
-# Build and publish the ASP.NET Core API.
+# Build and publish the ASP.NET Core API and the one-shot EF Core migrator.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 COPY . .
 RUN dotnet restore "src/CRM.Api/CRM.Api.csproj"
+RUN dotnet restore "src/Crm.Migrator/CRM.Migrator.csproj"
+
 RUN dotnet publish "src/CRM.Api/CRM.Api.csproj" \
     --configuration Release \
     --no-restore \
-    --output /app/publish
+    --output /app/publish/api
+
+RUN dotnet publish "src/Crm.Migrator/CRM.Migrator.csproj" \
+    --configuration Release \
+    --no-restore \
+    --output /app/publish/migrator
 
 # Run using the smaller ASP.NET Core runtime image.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
@@ -16,5 +23,8 @@ WORKDIR /app
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
 
-COPY --from=build /app/publish .
+COPY --from=build /app/publish/api ./api
+COPY --from=build /app/publish/migrator ./migrator
+
+WORKDIR /app/api
 ENTRYPOINT ["dotnet", "CRM.Api.dll"]

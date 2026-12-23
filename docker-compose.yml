@@ -31,21 +31,40 @@ services:
     volumes:
       - ./database/docker/init:/scripts:ro
     entrypoint: ["/bin/bash", "-c"]
-    command: >
-      for i in {1..30}; do
-        sqlcmd -C -S sqlserver,1433 -U sa -P "$$SA_PASSWORD" -b -Q "SELECT 1" && break;
-        sleep 2;
-      done;
-      sqlcmd -C -S sqlserver,1433 -U sa -P "$$SA_PASSWORD" -b -i /scripts/01-create-database.sql
+    command:
+      - |
+        for i in {1..30}; do
+          if /opt/mssql-tools/bin/sqlcmd -C -S sqlserver,1433 -U sa -P "$$SA_PASSWORD" -b -Q "SELECT 1"; then
+            break
+          fi
+          if [ "$$i" -eq 30 ]; then
+            echo "SQL Server did not become ready in time." >&2
+            exit 1
+          fi
+          sleep 2
+        done
+        /opt/mssql-tools/bin/sqlcmd -C -S sqlserver,1433 -U sa -P "$$SA_PASSWORD" -b -i /scripts/01-create-database.sql
     restart: "no"
 
-  api:
+  migrator:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: crm-api
+    image: crm-refactor:latest
+    container_name: crm-migrator
     depends_on:
       db-init:
+        condition: service_completed_successfully
+    environment:
+      ConnectionStrings__Crm: "Server=sqlserver,1433;Database=Crm;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True;Encrypt=False"
+    entrypoint: ["dotnet", "/app/migrator/CRM.Migrator.dll"]
+    restart: "no"
+
+  api:
+    image: crm-refactor:latest
+    container_name: crm-api
+    depends_on:
+      migrator:
         condition: service_completed_successfully
     environment:
       ASPNETCORE_ENVIRONMENT: Development
