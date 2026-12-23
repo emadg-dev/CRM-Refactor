@@ -3,9 +3,13 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var connectionString = builder.Configuration.GetConnectionString("Crm")
+    ?? throw new InvalidOperationException(
+        "Database connection string is missing. Set the ConnectionStrings__Crm environment variable.");
+
 builder.Services.AddOpenApi();
 builder.Services.AddDbContext<CrmDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("Crm")));
+    options.UseSqlServer(connectionString));
 
 var app = builder.Build();
 

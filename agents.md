@@ -1,0 +1,242 @@
+﻿# agents.md — CRM Refactor Engineering Guide
+
+> This file is the repository-level working contract for AI agents and developers. Read it before inspecting or changing code. The detailed lifecycle notes under `docs/activity-lifecycle/` and the test/implementation plans are local working documents and are intentionally excluded from Git.
+
+## 1. Project purpose
+
+Refactor the legacy CRM Activity write path without changing its business meaning:
+
+1. Save an Activity.
+2. Update the related Contact's `LastActivityAt`.
+3. Create an internal Notification.
+4. Send an external Webhook.
+
+The target design makes Activity registration durable and atomic, while Notification and Webhook delivery run asynchronously and independently.
+
+## 2. Repository and stack
+
+- Repository root (current workstation): `D:\Projects\Didar\CRM-Refactor`
+- Solution: `CRM.slnx`
+- Target framework: .NET 10
+- API: ASP.NET Core
+- Persistence: EF Core 10 + SQL Server
+- Messaging: RabbitMQ
+- Worker: .NET BackgroundService
+- Tests: xUnit; integration/concurrency tests must use real SQL Server (Testcontainers is the planned approach).
+- Current branch: `main`
+
+### Project responsibilities
+
+| Project | Responsibility | Restrictions |
+|---|---|---|
+| `src/CRM.Core` | Domain entities and enums | No EF Core dependency; no Infrastructure references |
+| `src/Crm.Infrastructure` | DbContext, EF configurations, migrations, persistence/infrastructure implementations | Owns database-specific behavior |
+| `src/CRM.Api` | HTTP endpoints, validation, application composition | Must not perform external side effects synchronously in the Activity request |
+| `src/CRM.Worker` | Outbox Publisher and message consumers | Must be resilient to restart, duplicate delivery and transient failures |
+| `tests/Crm.Tests` | Unit and integration tests | Do not use EF InMemory for SQL transaction, index, locking or concurrency guarantees |
+
+Naming currently has a historical mixture of `CRM` and `Crm`; do not rename projects/namespaces broadly as part of unrelated tasks.
+
+## 3. Fixed architecture decisions
+
+### Activity registration
+
+Endpoint planned:
+`POST /tenants/{tenantId}/activities`
+
+The API validates the Tenant and verifies that the Contact belongs to that Tenant. Registration must commit these changes in one SQL transaction:
+
+1. Insert `crmActivity`.
+2. Update `cntContact.LastActivityAt` without moving it backwards.
+3. Insert `ActivityDelivery(Notification, Pending)`.
+4. Insert `ActivityDelivery(Webhook, Pending)`.
+5. Insert one `OutboxMessage(ActivityCreated)`.
+
+Return success only after SQL Commit. A successful API response means durable registration, not successful Webhook delivery.
+
+### Idempotency
+
+- Request key is scoped to Tenant.
+- `crmActivity.RequestKey` and `RequestHash` are nullable to preserve legacy rows.
+- A filtered unique index on `(TenantId, RequestKey)` where RequestKey is not NULL is the final concurrency guard.
+- Do NOT hash raw JSON.
+- Canonicalize only semantically effective request fields using explicit, deterministic rules, serialize in stable field order/format, encode as UTF-8 and calculate SHA-256.
+- Canonicalization rules must explicitly define whitespace, null versus empty, casing, Unicode, number/date formatting and included fields. Add golden test vectors.
+- Same key + same canonical hash => return the existing Activity (planned HTTP 200).
+- Same key + different hash => HTTP 409.
+- Handle SQL Server duplicate key errors 2601/2627 by ending the failed transaction and re-reading the row; never rely only on an application pre-check.
+
+### Time
+
+- Store system timestamps in UTC.
+- Database defaults for creation timestamps use `SYSUTCDATETIME()`.
+- This returns UTC `datetime2(7)`; data-type precision is not a guarantee of actual clock accuracy.
+- SQL Server host clock must be synchronized (NTP).
+- Event-specific timestamps such as LastAttemptAt, NextAttemptAt, CompletedAt and PublishedAt are set by the component that observes the event, not by a generic creation default.
+- `LastActivityAt` must be monotonic: preserve the greater of the existing and incoming Activity timestamps.
+
+### Delivery states
+
+`DeliveryChannel`: Notification = 1, Webhook = 2.
+
+`DeliveryStatus`:
+- Pending = 0
+- Done = 1
+- Failed = 2
+- LegacyUnknown = 3
+
+Each Activity has one delivery row per channel. Do not introduce one overall Activity status as a substitute for the two independent channel states.
+
+### Outbox and RabbitMQ
+
+- Activity, Delivery rows and Outbox row are committed atomically in SQL.
+- Publisher claims rows with a SQL Server locking/lease strategy (planned `UPDLOCK`, `READPAST`, LeaseUntil and LeaseToken).
+- Publish persistent messages and wait for RabbitMQ Publisher Confirm.
+- Set `PublishedAt` only after successful Broker confirmation.
+- Crash after Broker confirmation but before SQL update can cause republishing. This is expected.
+- Delivery guarantee is at-least-once, not exactly-once. Consumers must be idempotent.
+- Route the event to independent Notification and Webhook queues. Each queue has its own Ack and retry behavior.
+- Notification insert and its Delivery=Done update must be in one SQL transaction; Ack only after Commit.
+- Webhook uses `X-Event-Id`, bounded timeout and retry. Current planned limit is five total attempts (initial attempt included), then Failed. Destination-side deduplication requires the destination to honor this event ID.
+
+### Outbox retention
+
+- Retention period must be configurable and its exact duration is still an open decision.
+- Only Published rows older than the retention period may be archived or deleted.
+- Pending and Failed rows must remain; automatic cleanup must never remove them.
+- Prefer auditable, batched, restartable archive/delete processing with counts and logs.
+- Decide Archive versus Delete and the actual retention duration before implementation.
+
+### Legacy migration and Backfill
+
+Legacy tables:
+- `crmActivity (Id, TenantId, ContactId, Title, CreatedAt, WebhookSent, NotificationCreated)`
+- `cntContact (Id, TenantId, LastActivityAt)`
+
+- Baseline migration represents the old schema and conditionally creates missing legacy tables; Baseline Down is intentionally empty.
+- Existing legacy rows must not be blindly resent.
+- Backfill maps old flag=1 to Done and old flag=0 to LegacyUnknown, not Pending.
+- Backfill must be batched, checkpointed/restartable and idempotent.
+- Run a final reconciliation after the old application version is shut down.
+- Resending LegacyUnknown requires explicit review and a separate controlled operation.
+
+## 4. Current database model / stage 1
+
+Stage 1 has been implemented and committed:
+- Nullable `RequestKey` and `RequestHash` on `crmActivity`.
+- Filtered unique index `UX_crmActivity_TenantId_RequestKey`.
+- `ActivityDelivery`, composite PK `(ActivityId, Channel)`, FK to `crmActivity`.
+- `Notification`, unique index on ActivityId.
+- `OutboxMessage`, unique EventId and unique `(ActivityId, EventType)`, pending filtered index.
+- EF migration: `20261223115634_ExpandActivityDeliveryOutbox`.
+- Idempotent script: `database/scripts/20261223115634_ExpandActivityDeliveryOutbox_Idempotent.sql`.
+
+Latest stage-1 commit at time of writing:
+`dd86c96 feat: add activity delivery and outbox schema`
+
+Build previously succeeded with 0 warnings and 0 errors. EF reported no pending model changes after migration generation. The SQL script has been inspected but has NOT been executed against a test database. Do not claim database execution validation.
+
+### Important migration caution
+
+The generated idempotent script includes both Baseline and Expand. Baseline conditionally creates simplified legacy tables only when absent, then records the Baseline migration as applied. If the tables already exist, Baseline skips creation and does not validate their columns, types, keys, indexes or constraints. Before applying to a real legacy database, compare its actual schema with the model assumptions and inspect the script. Never run against production or an unknown database without explicit target confirmation and backup/restore plan.
+
+The current Expansion migration's generated `Down()` drops the new tables, index and columns. Do not use `database update 0`, `migrations remove`, or a rollback in a shared/production database as a casual undo strategy. Baseline Down being empty does not make Expansion Down non-destructive.
+
+## 5. Migration workflow
+
+- Keep one migration per logical schema stage.
+- Inspect generated C# migration, designer and model snapshot.
+- Generate an idempotent SQL script and inspect it before applying.
+- For SQL Server, use a dedicated test database first (empty DB and simulated legacy DB).
+- The generated script is executed with SQL Server tooling such as SSMS or sqlcmd; it contains `GO` batch separators.
+- EF CLI alternative for a confirmed target connection:
+  `dotnet ef database update 20261223115634_ExpandActivityDeliveryOutbox --project src/Crm.Infrastructure/CRM.Infrastructure.csproj --startup-project src/CRM.Api/CRM.Api.csproj --context CrmDbContext`
+- EF CLI uses the startup project's configured connection string unless explicitly overridden by application configuration. Verify the resolved server and database before running.
+- Never put credentials in command history, commits, docs or logs. Prefer User Secrets or environment variables over committed appsettings credentials.
+- After applying, verify `__EFMigrationsHistory`, table/column/index definitions and row counts. Confirm existing legacy rows remain unchanged.
+- Do not apply a migration automatically during application startup in shared environments.
+
+## 6. Build, EF and Git commands
+
+Run from repository root:
+
+```powershell
+dotnet restore CRM.slnx
+dotnet build CRM.slnx --no-restore
+dotnet ef migrations list --project src/Crm.Infrastructure/CRM.Infrastructure.csproj --startup-project src/CRM.Api/CRM.Api.csproj --context CrmDbContext
+dotnet ef migrations has-pending-model-changes --project src/Crm.Infrastructure/CRM.Infrastructure.csproj --startup-project src/CRM.Api/CRM.Api.csproj --context CrmDbContext
+git status --short
+git diff --check
+```
+
+Before committing:
+- Inspect staged diff and ensure only intended files are staged.
+- Never stage user-owned unrelated changes.
+- Use Conventional Commits.
+- Do not commit until the user explicitly approves the proposed commit.
+- Preserve pre-existing changes, especially the existing deletion of `a.txt`; do not restore or stage it.
+- `TEST_PLAN.md`, `IMPLEMENTATION_CHECKLIST.md` and `docs/activity-lifecycle/` are intentionally local-only via `.git/info/exclude`. Do not force-add them.
+
+## 7. Test strategy
+
+- Unit tests for deterministic canonicalization, hash, validation, mapping and retry scheduling.
+- SQL Server integration tests for transaction rollback, unique filtered index, FK behavior, lock/lease claiming and concurrency.
+- RabbitMQ tests for Publisher Confirm, redelivery and independent queues.
+- Webhook tests using a controllable HTTP test server (for example WireMock.Net).
+- Essential concurrency case: 20 simultaneous requests with the same Tenant and RequestKey produce exactly one Activity, two Delivery rows and one Outbox row.
+- Backfill rerun must not duplicate rows or downgrade Done.
+- Retention tests must prove Published-only cleanup and preservation of Pending/Failed.
+- Do not use EF Core InMemory to claim relational correctness.
+
+## 8. Implementation roadmap
+
+1. **Stage 0 — Baseline and project structure:** completed and committed.
+2. **Stage 1 — Expand schema:** implemented and committed; SQL execution against empty and simulated Legacy test DB remains open.
+3. **Stage 2 — Transactional Activity registration and Idempotency.**
+4. **Stage 3 — Outbox Publisher with lease and Publisher Confirm.**
+5. **Stage 4 — Notification and Webhook consumers, retries and compatibility flags.**
+6. **Stage 5 — Backfill, reconciliation, controlled replay and verification.**
+7. **Stage 6 — SQL Server integration, concurrency and end-to-end tests.**
+8. **Stage 7 — Docker Compose, README and architecture/runbook documentation:** partially implemented; the API + SQL Server Compose baseline is available, while Worker/RabbitMQ and the remaining docs are open.
+
+## 9. Required collaboration behavior
+
+- Work incrementally; implement only the stage or numbered items the user selects.
+- Before coding, explain the problem, viable options, selected approach and why.
+- Do not recreate existing work or add packages without a clear need.
+- After changes, build and run relevant tests; clearly state what was not run.
+- Explain transaction, crash, concurrency, retry and data-loss implications where relevant.
+- Update the local implementation checklist and test plan as decisions or implementation status change.
+- Ask for explicit approval before every commit.
+- Communicate with the user in Persian unless they request another language.
+- Treat the three local Activity lifecycle documents as decision records: when a decision changes, update the relevant document and this guide in the same task.
+
+## 10. Docker Compose development environment
+
+The initial local container setup is implemented for the current executable scope:
+
+- sqlserver: SQL Server 2022 Developer, persisted in the named volume crm_sql_data.
+- db-init: waits for SQL Server and creates an empty database named Crm if it does not exist. It does not run EF migrations or import an existing host database.
+- api: built from the root Dockerfile using .NET 10 SDK/runtime images; waits until db-init completes successfully.
+- Host SQL port is 1434 to avoid colliding with an existing SQL Server listening on localhost,1433. Connect from the host with localhost,1434; containers connect to sqlserver,1433.
+- API is exposed at http://localhost:8080. OpenAPI is available at /openapi/v1.json in Development.
+- SA_PASSWORD is loaded from the ignored root .env; .env.example is a template. Never commit .env.
+- The compose connection string uses the internal service DNS name sqlserver, not localhost.
+- src/CRM.Api/appsettings.json must not contain database credentials or a connection string. The API reads ConnectionStrings__Crm from environment variables (standard .NET configuration mapping). Docker Compose injects it from the ignored root .env. For local dotnet run, set $env:ConnectionStrings__Crm in the shell or use .NET User Secrets; .env is loaded automatically by Docker Compose, not by dotnet run.
+- No migration is automatically applied at startup. Apply the reviewed SQL migration separately to the intended database.
+- The compose stack intentionally excludes CRM.Worker and RabbitMQ until the Worker has an executable entry point and the messaging integration is implemented.
+
+Commands from the repository root:
+
+```powershell
+docker compose config
+docker compose build api
+docker compose up -d
+docker compose ps
+docker compose logs -f api
+docker compose down
+```
+
+ docker compose down preserves the named SQL volume. docker compose down -v deletes the container database volume and is destructive.
+
+Important: the SQL Server inside Compose is a separate instance. The existing database at localhost,1433 is not copied into it. The first run creates a new, empty Crm database; it must be migrated and seeded separately if this container database is the intended target.

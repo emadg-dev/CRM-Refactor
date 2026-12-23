@@ -1,0 +1,59 @@
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: crm-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${SA_PASSWORD:?Set SA_PASSWORD in the root .env file}
+    ports:
+      # Host port 1434 avoids colliding with an existing SQL Server on localhost:1433.
+      - "1434:1433"
+    volumes:
+      - crm_sql_data:/var/opt/mssql
+    healthcheck:
+      # TCP readiness check; db-init performs an actual SQL query before initialization.
+      test: ["CMD-SHELL", "/bin/bash -c 'echo > /dev/tcp/127.0.0.1/1433'"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    restart: unless-stopped
+
+  db-init:
+    image: mcr.microsoft.com/mssql-tools:latest
+    container_name: crm-db-init
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      SA_PASSWORD: ${SA_PASSWORD:?Set SA_PASSWORD in the root .env file}
+    volumes:
+      - ./database/docker/init:/scripts:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command: >
+      for i in {1..30}; do
+        sqlcmd -C -S sqlserver,1433 -U sa -P "$$SA_PASSWORD" -b -Q "SELECT 1" && break;
+        sleep 2;
+      done;
+      sqlcmd -C -S sqlserver,1433 -U sa -P "$$SA_PASSWORD" -b -i /scripts/01-create-database.sql
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: crm-api
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Crm: "Server=sqlserver,1433;Database=Crm;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True;Encrypt=False"
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+volumes:
+  crm_sql_data:

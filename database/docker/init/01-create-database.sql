@@ -1,0 +1,5 @@
+IF DB_ID(N'Crm') IS NULL
+BEGIN
+    CREATE DATABASE [Crm];
+END;
+GO
