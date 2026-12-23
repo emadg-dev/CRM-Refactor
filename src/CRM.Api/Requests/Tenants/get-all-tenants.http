@@ -1,0 +1,5 @@
+@host = http://localhost:5056
+
+### Get all Tenants (includes inactive Tenants)
+GET {{host}}/tenants
+Accept: application/json

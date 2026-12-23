@@ -1,3 +1,5 @@
+using CRM.Api.Features.Activities;
+using CRM.Api.Features.Tenancy;
 using CRM.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,6 +12,9 @@ var connectionString = builder.Configuration.GetConnectionString("Crm")
 builder.Services.AddOpenApi();
 builder.Services.AddDbContext<CrmDbContext>(options =>
     options.UseSqlServer(connectionString));
+builder.Services.AddScoped<ActivityRegistrationService>();
+builder.Services.AddScoped<TenantContext>();
+builder.Services.AddScoped<TenantContextMiddleware>();
 
 var app = builder.Build();
 
@@ -19,5 +24,10 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseRouting();
+app.UseMiddleware<TenantContextMiddleware>();
+
+app.MapTenantEndpoints();
+app.MapActivityEndpoints();
 
 app.Run();

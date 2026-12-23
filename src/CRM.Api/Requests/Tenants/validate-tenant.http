@@ -1,0 +1,13 @@
+@host = http://localhost:5056
+
+### Validate an existing Tenant
+GET {{host}}/tenants/validate/1
+Accept: application/json
+
+### Validate a Tenant that does not exist
+GET {{host}}/tenants/validate/999999
+Accept: application/json
+
+### Validate a non-positive Tenant ID (route constraint returns 404)
+GET {{host}}/tenants/validate/0
+Accept: application/json

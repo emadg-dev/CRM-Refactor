@@ -1,0 +1,159 @@
+@CRM.Api_HostAddress = http://localhost:5056
+# After rebuilding the Docker Compose API image with this source, use http://localhost:8080 instead.
+@tenantId = 1
+@contactId = 1
+# Change this key to a new value when you want a fresh 201 Created response.
+@idempotencyKey = activity-registration-demo-004
+
+### 1. Register a new Activity (expected: 201 Created)
+POST {{CRM.Api_HostAddress}}/activities
+X-Tenant-Id: {{tenantId}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+
+{
+  "contactId": {{contactId}},
+  "title": "  Meeting  "
+}
+
+### 2. Retry the same effective request with different JSON property order (expected: 200 OK, same ActivityId)
+POST {{CRM.Api_HostAddress}}/activities
+X-Tenant-Id: {{tenantId}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+
+{
+  "title": "Meeting",
+  "contactId": {{contactId}}
+}
+
+### 3. Reuse the key with different content (expected: 409 Conflict)
+POST {{CRM.Api_HostAddress}}/activities
+X-Tenant-Id: {{tenantId}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+
+{
+  "contactId": {{contactId}},
+  "title": "Different meeting"
+}
+
+### 4. Case-sensitive Title check (expected: 409 Conflict for this key)
+POST {{CRM.Api_HostAddress}}/activities
+X-Tenant-Id: {{tenantId}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+
+{
+  "contactId": {{contactId}},
+  "title": "meeting"
+}
+
+### 5. Missing Contact (expected: 404 Not Found)
+POST {{CRM.Api_HostAddress}}/activities
+X-Tenant-Id: {{tenantId}}
+Content-Type: application/json
+Idempotency-Key: activity-registration-missing-contact-002
+
+{
+  "contactId": 999999999,
+  "title": "Missing contact"
+}
+
+### 6. Invalid Title (expected: 400 Bad Request)
+POST {{CRM.Api_HostAddress}}/activities
+X-Tenant-Id: {{tenantId}}
+Content-Type: application/json
+Idempotency-Key: activity-registration-invalid-002
+
+{
+  "contactId": {{contactId}},
+  "title": "    "
+}
+
+### 7. Create with a lowercase Idempotency-Key (expected: 201 Created)
+POST {{CRM.Api_HostAddress}}/activities
+X-Tenant-Id: {{tenantId}}
+Content-Type: application/json
+Idempotency-Key: case-sensitive-key-c
+
+{
+  "contactId": {{contactId}},
+  "title": "Case-sensitive key"
+}
+
+### 8. Repeat using different key casing (expected: 201 Created, a new Activity)
+POST {{CRM.Api_HostAddress}}/activities
+X-Tenant-Id: {{tenantId}}
+Content-Type: application/json
+Idempotency-Key: CASE-SENSITIVE-KEY-C
+
+{
+  "contactId": {{contactId}},
+  "title": "Case-sensitive key"
+}
+
+### 9. Missing Idempotency-Key (expected: 400 Bad Request)
+POST {{CRM.Api_HostAddress}}/activities
+X-Tenant-Id: {{tenantId}}
+Content-Type: application/json
+
+{
+  "contactId": {{contactId}},
+  "title": "Missing key"
+}
+
+### 10. Missing X-Tenant-Id (expected: 400 Bad Request)
+POST {{CRM.Api_HostAddress}}/activities
+Content-Type: application/json
+Idempotency-Key: activity-registration-missing-tenant-001
+
+{
+  "contactId": {{contactId}},
+  "title": "Missing tenant header"
+}
+
+### 11. Invalid X-Tenant-Id (expected: 400 Bad Request)
+POST {{CRM.Api_HostAddress}}/activities
+X-Tenant-Id: not-a-number
+Content-Type: application/json
+Idempotency-Key: activity-registration-invalid-tenant-001
+
+{
+  "contactId": {{contactId}},
+  "title": "Invalid tenant header"
+}
+
+### 12. Non-positive X-Tenant-Id (expected: 400 Bad Request)
+POST {{CRM.Api_HostAddress}}/activities
+X-Tenant-Id: 0
+Content-Type: application/json
+Idempotency-Key: activity-registration-zero-tenant-001
+
+{
+  "contactId": {{contactId}},
+  "title": "Non-positive tenant header"
+}
+
+### 13. Repeated X-Tenant-Id (expected: 400 Bad Request)
+POST {{CRM.Api_HostAddress}}/activities
+X-Tenant-Id: 1
+X-Tenant-Id: 2
+Content-Type: application/json
+Idempotency-Key: activity-registration-repeated-tenant-001
+
+{
+  "contactId": {{contactId}},
+  "title": "Repeated tenant header"
+}
+
+### 14. Contact belongs to another Tenant (expected: 404 Not Found)
+POST {{CRM.Api_HostAddress}}/activities
+X-Tenant-Id: 2
+Content-Type: application/json
+Idempotency-Key: activity-registration-wrong-tenant-002
+
+{
+  "contactId": {{contactId}},
+  "title": "Wrong tenant"
+}

@@ -1,0 +1,25 @@
+@host = http://localhost:5056
+
+### Create a Tenant
+POST {{host}}/tenants
+Content-Type: application/json
+
+{
+  "name": "Acme Corporation"
+}
+
+### Reject an empty Tenant name
+POST {{host}}/tenants
+Content-Type: application/json
+
+{
+  "name": "   "
+}
+
+### Reject a Tenant name longer than 200 characters
+POST {{host}}/tenants
+Content-Type: application/json
+
+{
+  "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+}
