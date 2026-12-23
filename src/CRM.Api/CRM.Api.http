@@ -1,11 +1,5 @@
 @CRM.Api_HostAddress = http://localhost:5056
 
+### OpenAPI document
 GET {{CRM.Api_HostAddress}}/openapi/v1.json
 Accept: application/json
-
-###
-
-GET {{CRM.Api_HostAddress}}/weatherforecast/
-Accept: application/json
-
-###

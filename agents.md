@@ -1,6 +1,6 @@
 # agents.md — CRM Refactor Engineering Guide
 
-> This file is the repository-level working contract for AI agents and developers. Read it before inspecting or changing code. The detailed lifecycle notes under `docs/activity-lifecycle/` and the test/implementation plans are local working documents and are intentionally excluded from Git.
+> This file is the repository-level working contract for AI agents and developers. Read it before inspecting or changing code. The ADRs under `docs/adr/`, lifecycle notes under `docs/activity-lifecycle/` and the test/implementation plans are local working documents and are intentionally excluded from Git.
 
 ## 1. Project purpose
 
@@ -41,10 +41,12 @@ Naming currently has a historical mixture of `CRM` and `Crm`; do not rename proj
 
 ### Activity registration
 
-Endpoint planned:
-`POST /tenants/{tenantId}/activities`
+Implemented endpoint:
+`POST /activities`
 
-The API validates the Tenant and verifies that the Contact belongs to that Tenant. Registration must commit these changes in one SQL transaction:
+Tenant context is supplied in exactly one `X-Tenant-Id` header and resolved by `TenantContextMiddleware` into a scoped `TenantContext`. Tenant-aware endpoints opt in with `TenantContextRequiredAttribute`; do not hard-code URL prefixes in the middleware, reintroduce TenantId route segments or parse the header inside individual endpoints. The header is not authorization: when authentication is implemented, verify the principal is authorized for the selected Tenant.
+
+Tenant-aware endpoints require a resolved TenantContext. EF Core global query filters scope Contact, Activity, ActivityDelivery, OutboxMessage and Notification reads to that context; a missing or cross-Tenant Contact is treated as not found (HTTP 404). Registration must commit these changes in one SQL transaction:
 
 1. Insert `crmActivity`.
 2. Update `cntContact.LastActivityAt` without moving it backwards.
@@ -60,9 +62,12 @@ Return success only after SQL Commit. A successful API response means durable re
 - `crmActivity.RequestKey` and `RequestHash` are nullable to preserve legacy rows.
 - A filtered unique index on `(TenantId, RequestKey)` where RequestKey is not NULL is the final concurrency guard.
 - Do NOT hash raw JSON.
-- Canonicalize only semantically effective request fields using explicit, deterministic rules, serialize in stable field order/format, encode as UTF-8 and calculate SHA-256.
-- Canonicalization rules must explicitly define whitespace, null versus empty, casing, Unicode, number/date formatting and included fields. Add golden test vectors.
-- Same key + same canonical hash => return the existing Activity (planned HTTP 200).
+- Canonicalization v1 includes TenantId, ContactId and Title, serialized in the fixed JSON property order: version, tenantId, contactId, title. The numeric version is 1.
+- Trim leading/trailing whitespace from Title and preserve casing; `Meeting` and `meeting` are different. Do not apply Unicode normalization or case folding in v1.
+- Encode the canonical JSON as UTF-8 and calculate SHA-256; store the 64-character uppercase hexadecimal digest.
+- Trim Idempotency-Key, allow 1–200 characters and preserve casing. RequestKey uses SQL Server collation `Latin1_General_100_BIN2` so unique-index and lookup semantics are case-sensitive.
+- Incoming JSON property order must not affect the hash. Any future canonicalization change requires a new hash version and golden test vectors.
+- Same key + same canonical hash => return the existing Activity (HTTP 200).
 - Same key + different hash => HTTP 409.
 - Handle SQL Server duplicate key errors 2601/2627 by ending the failed transaction and re-reading the row; never rely only on an application pre-check.
 
@@ -130,11 +135,13 @@ Stage 1 has been implemented and committed:
 - `OutboxMessage`, unique EventId and unique `(ActivityId, EventType)`, pending filtered index.
 - EF migration: `20261223115634_ExpandActivityDeliveryOutbox`.
 - Idempotent script: `database/scripts/20261223115634_ExpandActivityDeliveryOutbox_Idempotent.sql`.
+- Follow-up EF migration: `20261223140553_MakeRequestKeyCaseSensitive`, which drops and recreates the filtered unique index around the RequestKey collation change.
+- Follow-up idempotent script: `database/scripts/20261223140553_MakeRequestKeyCaseSensitive_Idempotent.sql`.
 
-Latest stage-1 commit at time of writing:
-`dd86c96 feat: add activity delivery and outbox schema`
+Latest committed repository state at time of writing:
+`9703c51 feat: run EF migrations before API in compose`
 
-Build previously succeeded with 0 warnings and 0 errors. EF reported no pending model changes after migration generation. The SQL script has been inspected but has NOT been executed against a test database. Do not claim database execution validation.
+The isolated Compose Crm database has all three EF migrations applied and the RequestKey collation was verified in SQL Server. The generated idempotent SQL scripts have been inspected but were not executed directly. No simulated legacy database has been migrated. Do not claim legacy-schema compatibility has been proven.
 
 ### Important migration caution
 
@@ -180,6 +187,17 @@ Before committing:
 
 ## 7. Test strategy
 
+### Stage 2 implementation status
+
+- Implemented endpoint: `POST /activities`, with TenantId resolved from the `X-Tenant-Id` header by scoped middleware.
+- Endpoint orchestration currently lives in `src/CRM.Api/Features/Activities/` as a vertical slice because the solution does not yet contain a dedicated Application project. Revisit this boundary before adding substantial application use cases.
+- Runnable endpoint requests: `src/CRM.Api/Requests/Activities/register-activity.http`.
+- Development-only seed: `database/scripts/dev-seed.sql`; run manually against the isolated Compose database only.
+- Manual SQL Server integration verification passed for 201/200/409/404/400 responses, JSON property-order independence, Title trim/case preservation, case-sensitive keys, Tenant isolation, 20 concurrent duplicate requests and monotonic LastActivityAt.
+- The formal xUnit test project and injected transaction-rollback test remain open.
+- The case-sensitive RequestKey migration has been applied to the isolated Compose database; EF reports no pending model changes.
+- The Stage 2 API was verified through a local host process on `http://localhost:5056`. The current route is `POST /activities` and requires `X-Tenant-Id`; the old tenant route returns 404. The Docker image has not yet been rebuilt with the latest Stage 2 source; do not assume the API container on port 8080 contains the latest source.
+
 - Unit tests for deterministic canonicalization, hash, validation, mapping and retry scheduling.
 - SQL Server integration tests for transaction rollback, unique filtered index, FK behavior, lock/lease claiming and concurrency.
 - RabbitMQ tests for Publisher Confirm, redelivery and independent queues.
@@ -192,8 +210,8 @@ Before committing:
 ## 8. Implementation roadmap
 
 1. **Stage 0 — Baseline and project structure:** completed and committed.
-2. **Stage 1 — Expand schema:** implemented and committed; SQL execution against empty and simulated Legacy test DB remains open.
-3. **Stage 2 — Transactional Activity registration and Idempotency.**
+2. **Stage 1 — Expand schema:** implemented and committed; the isolated Compose database has been migrated with EF, while direct idempotent-script execution and migration against a simulated Legacy database remain open.
+3. **Stage 2 — Transactional Activity registration and Idempotency:** endpoint implemented and manually verified; automated tests and rollback fault injection remain open.
 4. **Stage 3 — Outbox Publisher with lease and Publisher Confirm.**
 5. **Stage 4 — Notification and Webhook consumers, retries and compatibility flags.**
 6. **Stage 5 — Backfill, reconciliation, controlled replay and verification.**
@@ -210,7 +228,10 @@ Before committing:
 - Update the local implementation checklist and test plan as decisions or implementation status change.
 - Ask for explicit approval before every commit.
 - Communicate with the user in Persian unless they request another language.
-- Treat the three local Activity lifecycle documents as decision records: when a decision changes, update the relevant document and this guide in the same task.
+- Write all repository documentation in English.
+- Every API endpoint must have a dedicated runnable HTTP request file under `src/CRM.Api/Requests/<feature>/<endpoint>.http`; update it whenever the endpoint contract changes.
+- Treat ADRs as the authoritative decision history. When an accepted decision changes, add a new ADR rather than silently rewriting history.
+- Treat the Activity lifecycle documents as supporting design notes: when a decision changes, update the relevant ADR, supporting document, checklist and test plan in the same task.
 
 ## 10. Docker Compose development environment
 
@@ -221,7 +242,8 @@ The initial local container setup is implemented for the current executable scop
 - migrator: a one-shot .NET console app that runs `CrmDbContext.Database.MigrateAsync()` against the Compose Crm database. It exits successfully when there are no pending migrations.
 - api: built from the root Dockerfile using .NET 10 SDK/runtime images; waits until migrator completes successfully.
 - Host SQL port is 1434 to avoid colliding with an existing SQL Server listening on localhost,1433. Connect from the host with localhost,1434; containers connect to sqlserver,1433.
-- API is exposed at http://localhost:8080. OpenAPI is available at /openapi/v1.json in Development.
+- The Compose API is exposed at http://localhost:8080. OpenAPI is available at /openapi/v1.json in Development.
+- The Stage 2 endpoint was verified using the host API process at http://localhost:5056. The Docker image has not yet been rebuilt with the Stage 2 source; the existing container on port 8080 may therefore be stale until a successful rebuild.
 - SA_PASSWORD is loaded from the ignored root .env; .env.example is a template. Never commit .env.
 - The compose connection string uses the internal service DNS name sqlserver, not localhost.
 - src/CRM.Api/appsettings.json must not contain database credentials or a connection string. The API reads ConnectionStrings__Crm from environment variables (standard .NET configuration mapping). Docker Compose injects it from the ignored root .env. For local dotnet run, set $env:ConnectionStrings__Crm in the shell or use .NET User Secrets; .env is loaded automatically by Docker Compose, not by dotnet run.
@@ -244,3 +266,18 @@ docker compose down
  docker compose down preserves the named SQL volume. docker compose down -v deletes the container database volume and is destructive.
 
 Important: the SQL Server inside Compose is a separate instance. The existing database at localhost,1433 is not copied into it. The first run creates a new Crm database and the migrator applies the pending EF migrations automatically; no legacy data is copied or seeded.
+
+## Tenant model and management
+
+- Tenant is a persisted CRM.Core entity representing one customer organization.
+- Current fields: TenantId (int identity PK), Name (required, max 200, not unique), IsActive (default true), CreatedAt (database UTC default).
+- Management APIs: POST /tenants, GET /tenants (includes inactive), GET /tenants/validate/{tenantId}.
+- TenantId is also the externally entered Tenant code; do not introduce a separate code field without an approved decision.
+- Tenant-aware APIs require X-Tenant-Id. Middleware must resolve the Tenant from the database and require it to be active before setting TenantContext. Unknown Tenant => 404; inactive Tenant => 403; malformed/missing/repeated header => 400.
+- Tenant management endpoints do not require X-Tenant-Id.
+- cntContact and crmActivity retain single-column FKs to Tenants.TenantId with NO ACTION delete behavior. crmActivity.ContactId uses an ordinary single-column FK to cntContact.Id; do not introduce a composite FK or alternate key for Tenant ownership.
+- Keep TenantId off ActivityDelivery, OutboxMessage and Notification; their Tenant ownership is enforced through the owning Activity and global query filters.
+- Global query filters apply to all Tenant-owned reads. An unresolved Tenant context returns no Tenant-owned rows. Do not use FindAsync for Tenant-owned lookups; use LINQ queries. IgnoreQueryFilters is reserved for reviewed system-wide operations. Contact visibility is enforced by the Contact query filter; no composite Contact/Activity FK is used.
+- The Tenant migration seeds the known legacy TenantId=1 as Legacy Organization. It must fail clearly and roll back if legacy rows reference additional unregistered TenantIds; do not invent mappings for those IDs.
+- Tenant creation is intentionally unauthenticated only in the current development scope. Before production, require Platform Admin authorization and bind the selected Tenant to the authenticated principal.
+- Keep a dedicated runnable .http request file for each Tenant endpoint under src/CRM.Api/Requests/Tenants/.
