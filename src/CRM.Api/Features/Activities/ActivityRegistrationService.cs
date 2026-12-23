@@ -4,24 +4,28 @@ using CRM.Core.Enums;
 using CRM.Infrastructure;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using CRM.Infrastructure.Tenancy;
 
 namespace CRM.Api.Features.Activities;
 
-public sealed class ActivityRegistrationService(CrmDbContext dbContext)
+public sealed class ActivityRegistrationService(
+    CrmDbContext dbContext,
+    ITenantContext tenantContext)
 {
     private const string ActivityCreatedEventType = "ActivityCreated.v1";
 
     public async Task<ActivityRegistrationResult> RegisterAsync(
-        int tenantId,
         long contactId,
         string title,
         string requestKey,
         CancellationToken cancellationToken)
     {
+        var tenantId = tenantContext.TenantId
+            ?? throw new InvalidOperationException("Activity registration requires a resolved Tenant context.");
+
         var requestHash = ActivityRequestCanonicalizer.ComputeHash(tenantId, contactId, title);
 
-        var existing = await FindByRequestKeyAsync(
-            tenantId, requestKey, cancellationToken);
+        var existing = await FindByRequestKeyAsync(requestKey, cancellationToken);
 
         if (existing is not null)
         {
@@ -35,9 +39,7 @@ public sealed class ActivityRegistrationService(CrmDbContext dbContext)
         {
             var contactExists = await dbContext.Contacts
                 .AsNoTracking()
-                .AnyAsync(
-                    contact => contact.Id == contactId && contact.TenantId == tenantId,
-                    cancellationToken);
+                .AnyAsync(contact => contact.Id == contactId, cancellationToken);
 
             if (!contactExists)
             {
@@ -59,7 +61,7 @@ public sealed class ActivityRegistrationService(CrmDbContext dbContext)
             await dbContext.SaveChangesAsync(cancellationToken);
 
             var updatedContacts = await dbContext.Contacts
-                .Where(contact => contact.Id == contactId && contact.TenantId == tenantId)
+                .Where(contact => contact.Id == contactId)
                 .ExecuteUpdateAsync(
                     setters => setters.SetProperty(
                         contact => contact.LastActivityAt,
@@ -126,8 +128,7 @@ public sealed class ActivityRegistrationService(CrmDbContext dbContext)
             await transaction.RollbackAsync(CancellationToken.None);
             dbContext.ChangeTracker.Clear();
 
-            var winner = await FindByRequestKeyAsync(
-                tenantId, requestKey, cancellationToken);
+            var winner = await FindByRequestKeyAsync(requestKey, cancellationToken);
 
             if (winner is null)
             {
@@ -139,14 +140,12 @@ public sealed class ActivityRegistrationService(CrmDbContext dbContext)
     }
 
     private Task<CrmActivity?> FindByRequestKeyAsync(
-        int tenantId,
         string requestKey,
         CancellationToken cancellationToken) =>
         dbContext.Activities
             .AsNoTracking()
             .SingleOrDefaultAsync(
-                activity => activity.TenantId == tenantId &&
-                            activity.RequestKey == requestKey,
+                activity => activity.RequestKey == requestKey,
                 cancellationToken);
 
     private static ActivityRegistrationResult ResolveExisting(

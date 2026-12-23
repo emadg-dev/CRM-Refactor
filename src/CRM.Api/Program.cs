@@ -1,6 +1,7 @@
 using CRM.Api.Features.Activities;
 using CRM.Api.Features.Tenancy;
 using CRM.Infrastructure;
+using CRM.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,6 +15,8 @@ builder.Services.AddDbContext<CrmDbContext>(options =>
     options.UseSqlServer(connectionString));
 builder.Services.AddScoped<ActivityRegistrationService>();
 builder.Services.AddScoped<TenantContext>();
+builder.Services.AddScoped<ITenantContext>(services =>
+    services.GetRequiredService<TenantContext>());
 builder.Services.AddScoped<TenantContextMiddleware>();
 
 var app = builder.Build();

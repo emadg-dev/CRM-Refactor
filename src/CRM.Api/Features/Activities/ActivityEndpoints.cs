@@ -26,7 +26,6 @@ public static class ActivityEndpoints
     private static async Task<IResult> RegisterActivityAsync(
         RegisterActivityRequest request,
         HttpRequest httpRequest,
-        TenantContext tenantContext,
         ActivityRegistrationService registrationService,
         CancellationToken cancellationToken)
     {
@@ -75,7 +74,6 @@ public static class ActivityEndpoints
         }
 
         var result = await registrationService.RegisterAsync(
-            tenantContext.TenantId,
             request.ContactId,
             title,
             requestKey!,
@@ -101,7 +99,7 @@ public static class ActivityEndpoints
                 Results.NotFound(new ProblemDetails
                 {
                     Title = "Contact not found",
-                    Detail = "The Contact does not exist in the specified Tenant.",
+                    Detail = "The requested Contact was not found.",
                     Status = StatusCodes.Status404NotFound
                 }),
 
