@@ -1,5 +1,4 @@
-﻿using System;
-using Microsoft.EntityFrameworkCore.Migrations;
+﻿using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
@@ -11,46 +10,40 @@ namespace CRM.Infrastructure.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.CreateTable(
-                name: "cntContact",
-                columns: table => new
-                {
-                    Id = table.Column<long>(type: "bigint", nullable: false),
-                    TenantId = table.Column<int>(type: "int", nullable: false),
-                    LastActivityAt = table.Column<DateTime>(type: "datetime2", nullable: true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_cntContact", x => x.Id);
-                });
+            migrationBuilder.Sql("""
+                IF OBJECT_ID(N'dbo.cntContact', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[cntContact]
+                    (
+                        [Id] BIGINT NOT NULL,
+                        [TenantId] INT NOT NULL,
+                        [LastActivityAt] DATETIME2 NULL,
+                        CONSTRAINT [PK_cntContact] PRIMARY KEY ([Id])
+                    );
+                END;
 
-            migrationBuilder.CreateTable(
-                name: "crmActivity",
-                columns: table => new
-                {
-                    Id = table.Column<long>(type: "bigint", nullable: false)
-                        .Annotation("SqlServer:Identity", "1, 1"),
-                    TenantId = table.Column<int>(type: "int", nullable: false),
-                    ContactId = table.Column<long>(type: "bigint", nullable: false),
-                    Title = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
-                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false, defaultValueSql: "SYSUTCDATETIME()"),
-                    WebhookSent = table.Column<bool>(type: "bit", nullable: false),
-                    NotificationCreated = table.Column<bool>(type: "bit", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_crmActivity", x => x.Id);
-                });
+                IF OBJECT_ID(N'dbo.crmActivity', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[crmActivity]
+                    (
+                        [Id] BIGINT IDENTITY(1,1) NOT NULL,
+                        [TenantId] INT NOT NULL,
+                        [ContactId] BIGINT NOT NULL,
+                        [Title] NVARCHAR(200) NOT NULL,
+                        [CreatedAt] DATETIME2 NOT NULL
+                            CONSTRAINT [DF_crmActivity_CreatedAt] DEFAULT (SYSUTCDATETIME()),
+                        [WebhookSent] BIT NOT NULL,
+                        [NotificationCreated] BIT NOT NULL,
+                        CONSTRAINT [PK_crmActivity] PRIMARY KEY ([Id])
+                    );
+                END;
+                """);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropTable(
-                name: "cntContact");
-
-            migrationBuilder.DropTable(
-                name: "crmActivity");
+            // Baseline represents an existing legacy schema and must never drop it.
         }
     }
 }

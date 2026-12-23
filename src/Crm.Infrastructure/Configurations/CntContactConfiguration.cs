@@ -1,14 +1,18 @@
-﻿using CRM.Core.Enitites;
+using CRM.Core.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace Crm.Infrastructure.Configurations;
+namespace CRM.Infrastructure.Configurations;
 
 public class CntContactConfiguration : IEntityTypeConfiguration<CntContact>
 {
     public void Configure(EntityTypeBuilder<CntContact> builder)
     {
         builder.ToTable("cntContact");
-        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        builder.HasKey(contact => contact.Id);
+
+        builder.Property(contact => contact.Id)
+            .ValueGeneratedNever();
     }
 }
