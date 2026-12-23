@@ -1,3 +1,5 @@
+﻿using CRM.Core.Enums;
+
 namespace CRM.Core.Entities;
 
 public class CrmActivity
@@ -9,4 +11,6 @@ public class CrmActivity
     public DateTime CreatedAt { get; set; }
     public bool WebhookSent { get; set; }
     public bool NotificationCreated { get; set; }
+    public string? RequestKey { get; set; }
+    public string? RequestHash { get; set; }
 }

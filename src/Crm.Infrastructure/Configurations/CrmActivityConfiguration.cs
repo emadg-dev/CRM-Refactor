@@ -1,4 +1,4 @@
-using CRM.Core.Entities;
+﻿using CRM.Core.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -18,5 +18,18 @@ public class CrmActivityConfiguration : IEntityTypeConfiguration<CrmActivity>
 
         builder.Property(activity => activity.CreatedAt)
             .HasDefaultValueSql("SYSUTCDATETIME()");
+
+        builder.Property(activity => activity.RequestKey)
+            .HasMaxLength(200);
+
+        builder.Property(activity => activity.RequestHash)
+            .HasMaxLength(64)
+            .IsUnicode(false)
+            .IsFixedLength();
+
+        builder.HasIndex(activity => new { activity.TenantId, activity.RequestKey })
+            .IsUnique()
+            .HasDatabaseName("UX_crmActivity_TenantId_RequestKey")
+            .HasFilter("[RequestKey] IS NOT NULL");
     }
 }
