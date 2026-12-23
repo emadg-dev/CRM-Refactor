@@ -124,6 +124,8 @@ namespace CRM.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ContactId");
+
                     b.HasIndex("TenantId", "RequestKey")
                         .IsUnique()
                         .HasDatabaseName("UX_crmActivity_TenantId_RequestKey")
@@ -267,6 +269,12 @@ namespace CRM.Infrastructure.Migrations
 
             modelBuilder.Entity("CRM.Core.Entities.CrmActivity", b =>
                 {
+                    b.HasOne("CRM.Core.Entities.CntContact", null)
+                        .WithMany()
+                        .HasForeignKey("ContactId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("CRM.Core.Entities.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")

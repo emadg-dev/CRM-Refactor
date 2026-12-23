@@ -1,7 +1,9 @@
 using CRM.Core.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
 namespace CRM.Infrastructure.Configurations;
+
 public class CrmActivityConfiguration : IEntityTypeConfiguration<CrmActivity>
 {
     public void Configure(EntityTypeBuilder<CrmActivity> builder)
@@ -18,6 +20,13 @@ public class CrmActivityConfiguration : IEntityTypeConfiguration<CrmActivity>
             .IsUnique().HasDatabaseName("UX_crmActivity_TenantId_RequestKey")
             .HasFilter("[RequestKey] IS NOT NULL");
         builder.HasOne<Tenant>().WithMany().HasForeignKey(activity => activity.TenantId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        // Keep the Contact relationship independent from Tenant ownership.
+        // Tenant isolation for reads is provided by the global query filters.
+        builder.HasOne<CntContact>()
+            .WithMany()
+            .HasForeignKey(activity => activity.ContactId)
             .OnDelete(DeleteBehavior.NoAction);
     }
 }
