@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CRM.Core.Contracts;
 using CRM.Core.Entities;
 using CRM.Core.Enums;
 using CRM.Infrastructure;
@@ -97,7 +98,9 @@ public sealed class ActivityRegistrationService(
                     Status = DeliveryStatus.Pending
                 });
 
-            var eventPayload = new ActivityCreatedEventV1(
+            var eventId = Guid.NewGuid();
+            var eventPayload = new ActivityCreatedV1(
+                eventId,
                 activity.Id,
                 tenantId,
                 contactId,
@@ -106,6 +109,7 @@ public sealed class ActivityRegistrationService(
 
             dbContext.OutboxMessages.Add(new OutboxMessage
             {
+                EventId = eventId,
                 ActivityId = activity.Id,
                 EventType = ActivityCreatedEventType,
                 Payload = JsonSerializer.Serialize(eventPayload)
@@ -185,10 +189,4 @@ public sealed class ActivityRegistrationService(
         return false;
     }
 
-    private sealed record ActivityCreatedEventV1(
-        long ActivityId,
-        int TenantId,
-        long ContactId,
-        string Title,
-        DateTime CreatedAt);
 }
