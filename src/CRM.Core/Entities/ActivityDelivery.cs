@@ -1,4 +1,5 @@
 using CRM.Core.Enums;
+
 namespace CRM.Core.Entities;
 
 public class ActivityDelivery
@@ -12,4 +13,6 @@ public class ActivityDelivery
     public DateTime? NextAttemptAt { get; set; }
     public DateTime? CompletedAt { get; set; }
     public string? LastError { get; set; }
+    public DateTime? LeaseUntil { get; set; }
+    public Guid? LeaseToken { get; set; }
 }

@@ -25,6 +25,10 @@ public class ActivityDeliveryConfiguration : IEntityTypeConfiguration<ActivityDe
         builder.Property(delivery => delivery.LastError)
             .HasMaxLength(2000);
 
+        builder.HasIndex(delivery => new { delivery.Channel, delivery.Status, delivery.NextAttemptAt })
+            .HasDatabaseName("IX_ActivityDelivery_DueRetries")
+            .HasFilter("[Channel] = 2 AND [Status] = 0");
+
         builder.HasOne<CrmActivity>()
             .WithMany()
             .HasForeignKey(delivery => delivery.ActivityId)

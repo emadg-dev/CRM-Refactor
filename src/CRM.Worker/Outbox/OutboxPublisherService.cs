@@ -221,7 +221,11 @@ WHERE Id = {outboxId}
 
         var deleted = await db.OutboxMessages
             .IgnoreQueryFilters()
-            .Where(message => message.PublishedAt != null && message.PublishedAt < cutoffUtc)
+            .Where(message => message.PublishedAt != null && message.PublishedAt < cutoffUtc &&
+                !db.ActivityDeliveries.IgnoreQueryFilters().Any(delivery =>
+                    delivery.ActivityId == message.ActivityId &&
+                    (delivery.Status == CRM.Core.Enums.DeliveryStatus.Pending ||
+                     delivery.Status == CRM.Core.Enums.DeliveryStatus.Failed)))
             .OrderBy(message => message.Id)
             .Take(_options.BatchSize)
             .ExecuteDeleteAsync(cancellationToken);

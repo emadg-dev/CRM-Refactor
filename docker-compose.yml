@@ -108,9 +108,15 @@ services:
       RabbitMq__VirtualHost: /
       RabbitMq__Username: ${RABBITMQ_USERNAME:-crm}
       RabbitMq__Password: ${RABBITMQ_PASSWORD:-crm-local-password}
-      Outbox__PublishingEnabled: "false"
+      Outbox__PublishingEnabled: "true"
       Outbox__CleanupEnabled: "false"
       Outbox__RetentionPeriodDays: 30
+      WebhookDelivery__MaxAttempts: 5
+      WebhookDelivery__HttpTimeoutSeconds: 15
+      WebhookDelivery__LeaseDurationSeconds: 60
+      WebhookDelivery__RetryBaseDelaySeconds: 60
+      WebhookDelivery__PollingIntervalSeconds: 2
+      WebhookDelivery__BatchSize: 50
     entrypoint: ["dotnet", "/app/worker/CRM.Worker.dll"]
     restart: unless-stopped
 

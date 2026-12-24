@@ -2,14 +2,16 @@ using CRM.Core.Contracts;
 using CRM.Infrastructure;
 using CRM.Worker.Consumers;
 using CRM.Worker.Outbox;
+using CRM.Worker.Webhooks;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
 var builder = Host.CreateApplicationBuilder(args);
+builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
 
 var connectionString = builder.Configuration.GetConnectionString("Crm")
     ?? throw new InvalidOperationException("ConnectionStrings:Crm is required.");
@@ -19,10 +21,24 @@ builder.Services.AddDbContext<CrmDbContext>(options =>
 
 builder.Services.Configure<OutboxPublisherOptions>(
     builder.Configuration.GetSection(OutboxPublisherOptions.SectionName));
+builder.Services.Configure<WebhookDeliveryOptions>(
+    builder.Configuration.GetSection(WebhookDeliveryOptions.SectionName));
+
+builder.Services.AddHttpClient("webhooks", client =>
+{
+    client.Timeout = Timeout.InfiniteTimeSpan;
+})
+.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+{
+    AllowAutoRedirect = false
+});
+
+builder.Services.AddScoped<WebhookDeliveryProcessor>();
 
 builder.Services.AddMassTransit(x =>
 {
     x.AddConsumer<NotificationConsumer>();
+    x.AddConsumer<WebhookConsumer>();
 
     x.UsingRabbitMq((context, cfg) =>
     {
@@ -52,7 +68,6 @@ builder.Services.AddMassTransit(x =>
         cfg.Send<ActivityCreatedV1>(send =>
             send.UseRoutingKeyFormatter(_ => "activity.created"));
 
-        // Declare the durable topic exchange when the bus starts.
         cfg.DeployPublishTopology = true;
 
         cfg.ReceiveEndpoint("activity-notifications", endpoint =>
@@ -74,9 +89,29 @@ builder.Services.AddMassTransit(x =>
 
             endpoint.ConfigureConsumer<NotificationConsumer>(context);
         });
+
+        cfg.ReceiveEndpoint("activity-webhooks", endpoint =>
+        {
+            endpoint.Durable = true;
+            endpoint.AutoDelete = false;
+            endpoint.ConfigureConsumeTopology = false;
+            endpoint.PrefetchCount = 8;
+            endpoint.ConcurrentMessageLimit = 4;
+
+            endpoint.Bind("activity.events", binding =>
+            {
+                binding.Durable = true;
+                binding.AutoDelete = false;
+                binding.ExchangeType = "topic";
+                binding.RoutingKey = "activity.created";
+            });
+
+            endpoint.ConfigureConsumer<WebhookConsumer>(context);
+        });
     });
 });
 
 builder.Services.AddHostedService<OutboxPublisherService>();
+builder.Services.AddHostedService<WebhookRetryService>();
 
 await builder.Build().RunAsync();
