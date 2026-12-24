@@ -10,10 +10,14 @@ if (string.IsNullOrWhiteSpace(connectionString))
     return 1;
 }
 
+const int migrationCommandTimeoutSeconds = 300;
+
 var options = new DbContextOptionsBuilder<CrmDbContext>()
     .UseSqlServer(
         connectionString,
-        sql => sql.MigrationsAssembly(typeof(CrmDbContext).Assembly.FullName))
+        sql => sql
+            .MigrationsAssembly(typeof(CrmDbContext).Assembly.FullName)
+            .CommandTimeout(migrationCommandTimeoutSeconds))
     .Options;
 
 await using var dbContext = new CrmDbContext(options);
@@ -32,6 +36,7 @@ foreach (var migration in pendingMigrations)
     Console.WriteLine($" - {migration}");
 }
 
+Console.WriteLine($"Migration command timeout: {migrationCommandTimeoutSeconds} seconds.");
 await dbContext.Database.MigrateAsync();
 
 Console.WriteLine("Database migrations completed successfully.");

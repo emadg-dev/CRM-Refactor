@@ -26,6 +26,8 @@ namespace CRM.Infrastructure.Migrations
                     table.PrimaryKey("PK_Tenants", x => x.TenantId);
                 });
 
+            // Preserve every tenant identifier already present in the legacy tables.
+            // Names are placeholders because the legacy schema does not store tenant names.
             migrationBuilder.Sql("""
                 IF EXISTS
                 (
@@ -35,94 +37,87 @@ namespace CRM.Infrastructure.Migrations
                         SELECT TenantId FROM dbo.cntContact
                         UNION
                         SELECT TenantId FROM dbo.crmActivity
-                    ) AS existingTenants
-                    WHERE existingTenants.TenantId = 1
-                )
-                AND NOT EXISTS (SELECT 1 FROM dbo.Tenants WHERE TenantId = 1)
-                BEGIN
-                    IF EXISTS
-                    (
-                        SELECT 1
-                        FROM
-                        (
-                            SELECT TenantId FROM dbo.cntContact
-                            UNION
-                            SELECT TenantId FROM dbo.crmActivity
-                        ) AS existingTenants
-                        WHERE existingTenants.TenantId <> 1
-                    )
-                    BEGIN
-                        THROW 51001,
-                            'Tenant migration blocked: legacy rows reference more than TenantId=1. Reconcile all legacy TenantIds explicitly before retrying.',
-                            1;
-                    END;
-
-                    SET IDENTITY_INSERT dbo.Tenants ON;
-
-                    INSERT INTO dbo.Tenants (TenantId, Name, IsActive)
-                    VALUES (1, N'Legacy Organization', 1);
-
-                    SET IDENTITY_INSERT dbo.Tenants OFF;
-                END;
-                """);
-            migrationBuilder.Sql("""
-                IF EXISTS
-                (
-                    SELECT 1
-                    FROM dbo.cntContact AS contact
-                    LEFT JOIN dbo.Tenants AS tenant ON tenant.TenantId = contact.TenantId
-                    WHERE tenant.TenantId IS NULL
-                )
-                OR EXISTS
-                (
-                    SELECT 1
-                    FROM dbo.crmActivity AS activity
-                    LEFT JOIN dbo.Tenants AS tenant ON tenant.TenantId = activity.TenantId
-                    WHERE tenant.TenantId IS NULL
+                    ) AS legacyTenants
+                    WHERE TenantId <= 0
                 )
                 BEGIN
-                    THROW 51000,
-                        'Tenant migration blocked: existing Contacts or Activities reference TenantIds that do not exist in dbo.Tenants. Register or reconcile those Tenants explicitly before retrying.',
+                    THROW 51001,
+                        'Tenant migration blocked: legacy rows contain a non-positive TenantId. Correct those rows before retrying.',
                         1;
                 END;
+
+                SET IDENTITY_INSERT dbo.Tenants ON;
+
+                BEGIN TRY
+                    INSERT INTO dbo.Tenants (TenantId, Name, IsActive)
+                    SELECT
+                        legacyTenants.TenantId,
+                        CASE
+                            WHEN legacyTenants.TenantId = 1 THEN N'Legacy Organization'
+                            ELSE CONCAT(N'Legacy Tenant ', legacyTenants.TenantId)
+                        END,
+                        1
+                    FROM
+                    (
+                        SELECT TenantId FROM dbo.cntContact
+                        UNION
+                        SELECT TenantId FROM dbo.crmActivity
+                    ) AS legacyTenants
+                    WHERE NOT EXISTS
+                    (
+                        SELECT 1
+                        FROM dbo.Tenants AS tenant
+                        WHERE tenant.TenantId = legacyTenants.TenantId
+                    );
+                END TRY
+                BEGIN CATCH
+                    SET IDENTITY_INSERT dbo.Tenants OFF;
+                    THROW;
+                END CATCH;
+
+                SET IDENTITY_INSERT dbo.Tenants OFF;
                 """);
-            migrationBuilder.CreateIndex(
-                name: "IX_cntContact_TenantId",
-                table: "cntContact",
-                column: "TenantId");
 
-            migrationBuilder.AddForeignKey(
-                name: "FK_cntContact_Tenants_TenantId",
-                table: "cntContact",
-                column: "TenantId",
-                principalTable: "Tenants",
-                principalColumn: "TenantId");
+            // Existing rows were mapped to Tenants above. NOCHECK avoids scanning and
+            // locking multi-million-row legacy tables during deployment. SQL Server
+            // enforces these constraints for subsequent inserts and updates; the
+            // constraints remain untrusted until explicitly validated and re-trusted.
+            migrationBuilder.Sql("""
+                ALTER TABLE [dbo].[cntContact] WITH NOCHECK
+                    ADD CONSTRAINT [FK_cntContact_Tenants_TenantId]
+                    FOREIGN KEY ([TenantId]) REFERENCES [dbo].[Tenants] ([TenantId]);
 
-            migrationBuilder.AddForeignKey(
-                name: "FK_crmActivity_Tenants_TenantId",
-                table: "crmActivity",
-                column: "TenantId",
-                principalTable: "Tenants",
-                principalColumn: "TenantId");
+                ALTER TABLE [dbo].[crmActivity] WITH NOCHECK
+                    ADD CONSTRAINT [FK_crmActivity_Tenants_TenantId]
+                    FOREIGN KEY ([TenantId]) REFERENCES [dbo].[Tenants] ([TenantId]);
+                """);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropForeignKey(
-                name: "FK_cntContact_Tenants_TenantId",
-                table: "cntContact");
+            migrationBuilder.Sql("""
+                ALTER TABLE [dbo].[crmActivity]
+                    DROP CONSTRAINT [FK_crmActivity_Tenants_TenantId];
 
-            migrationBuilder.DropForeignKey(
-                name: "FK_crmActivity_Tenants_TenantId",
-                table: "crmActivity");
+                ALTER TABLE [dbo].[cntContact]
+                    DROP CONSTRAINT [FK_cntContact_Tenants_TenantId];
+                """);
 
-            migrationBuilder.DropTable(
-                name: "Tenants");
+            migrationBuilder.DropTable(name: "Tenants");
 
-            migrationBuilder.DropIndex(
-                name: "IX_cntContact_TenantId",
-                table: "cntContact");
+            migrationBuilder.Sql("""
+                IF EXISTS
+                (
+                    SELECT 1
+                    FROM sys.indexes
+                    WHERE object_id = OBJECT_ID(N'dbo.cntContact')
+                      AND name = N'IX_cntContact_TenantId'
+                )
+                BEGIN
+                    DROP INDEX [IX_cntContact_TenantId] ON [dbo].[cntContact];
+                END;
+                """);
         }
     }
 }

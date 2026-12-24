@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -97,13 +97,6 @@ namespace CRM.Infrastructure.Migrations
                         principalTable: "crmActivity",
                         principalColumn: "Id");
                 });
-
-            migrationBuilder.CreateIndex(
-                name: "UX_crmActivity_TenantId_RequestKey",
-                table: "crmActivity",
-                columns: new[] { "TenantId", "RequestKey" },
-                unique: true,
-                filter: "[RequestKey] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Notification_ActivityId",
