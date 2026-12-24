@@ -238,24 +238,27 @@ Note: The actual database state and `__EFMigrationsHistory` have not yet been in
 - [x] Add Notification retry defaults to Compose.
 - [x] Update `TEST_PLAN.md` and this checklist with current Stage 7/8 evidence.
 - [x] Full Release suite: 49 passed, 0 failed, 0 skipped with SQL Server and RabbitMQ enabled.
-- [ ] Commit Stage 9 after final document review and full test run.
+- [x] Commit Stage 9 after final document review and full test run: `b8f657d`.
 
 ## Stage 10 - Final Acceptance
 
 - [x] Run the complete Release test suite with SQL Server and RabbitMQ enabled; result: 49 passed, 0 failed, 0 skipped.
-- [ ] Perform a clean-environment Compose setup by following the README using isolated project names/volumes; never delete the user's existing Compose volumes.
+- [x] Stop the application Worker during integration tests to prevent the live Outbox Publisher from competing with test-owned Outbox rows; restart and verify Worker afterward.
+- [x] Perform a clean-environment Compose setup using isolated project `crm-stage10-acceptance`, dedicated volumes and non-conflicting host ports; existing Compose containers and volumes were not touched.
+- [x] Build the standard multi-stage Dockerfile on Linux; API, Migrator and Worker restore/publish stages all succeeded.
+- [x] Set explicit `/app/migrator` and `/app/worker` working directories; verify the Worker content root, MassTransit startup and retry schedulers.
 - [x] Verify `dotnet build` (0 warnings/errors), `docker compose config --quiet`, `git diff --check` and no pending EF model changes.
-- [ ] Repeat these checks after the clean-environment setup and final Stage 10 changes.
+- [x] Repeat Release build, tool restore, solution restore, EF database update and `git diff --check` after the clean-environment setup.
 - [x] Verify generated idempotent SQL matches the current migration chain and contains no deleted composite-FK migrations; it was executed twice in a temporary SQL Server database.
-- [ ] Verify GitHub Actions hosted run after the workflow is pushed; configure required branch protection.
-- [ ] Review remaining production limitations: authentication/authorization, outbound network policy, retention approval and FK trust validation.
-- [ ] Complete a representative legacy-database rehearsal with a restorable backup; do not use Production for local acceptance tests.
-- [ ] Perform final repository audit and commit Stage 10.
+- [ ] Verify GitHub Actions hosted run after the workflow is pushed; configure required branch protection (requires a push and repository administration access). The workflow now also builds the Docker image.
+- [x] Review and document remaining production limitations: authentication/authorization, outbound network policy, retention approval and FK trust validation.
+- [ ] Complete a representative legacy-database rehearsal with a restorable backup; no representative legacy backup was supplied for this local acceptance. Do not use Production for local acceptance tests.
+- [x] Perform final repository audit and commit Stage 10 local acceptance; hosted CI, branch protection and representative legacy rehearsal remain external gates.
 ## Overall Status
 
 - Stages 0-6: Implemented and committed. Historical Stage 6 verification recorded 42/42 passing before Stage 8 additions.
 - Stage 7 - Production-Safe Tenant Migration: Completed and committed as `d1c5bbc`. Multi-Tenant legacy identity preservation, independent untrusted FKs, online indexes and SQL Server migration coverage are in place.
 - Stage 8 - Delivery Reliability: Completed and committed as `cba2537`. Notification and Webhook have database-backed recovery, Skipped is terminal, Backfill reconciliation is independent of RunId, and Worker waits for RabbitMQ startup.
-- Stage 9 - Documentation and Delivery: Documentation, ADRs, lifecycle notes, generated SQL scripts and idempotent development seed are complete. Full Release suite passed 49/49 with zero skips. Only the Stage 9 commit remains.
-- Stage 10 - Final Acceptance: Pending hosted GitHub Actions verification, branch protection, final repository audit and deployment-readiness review.
+- Stage 9 - Documentation and Delivery: Documentation, ADRs, lifecycle notes, generated SQL scripts and idempotent development seed are complete. Full Release suite passed 49/49 with zero skips. Committed as `b8f657d` (`docs: finalize operational guides and deployment scripts`).
+- Stage 10 - Final Acceptance: Local isolated Compose acceptance, standard multi-stage Docker build, migrations, API/Worker startup, idempotent seed, 49/49 Release tests and local CI workflow commands passed. Hosted GitHub Actions, branch protection and rehearsal against a representative legacy backup remain external gates.
 - Production authentication/authorization, outbound egress controls, retention approval, validation/trusting of the `WITH NOCHECK` Tenant FKs and the actual production cutover remain outside local acceptance.

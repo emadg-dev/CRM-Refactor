@@ -80,6 +80,9 @@ jobs:
       - name: Build solution
         run: dotnet build CRM.slnx --configuration Release --no-restore
 
+      - name: Build Docker image
+        run: docker build --tag crm-refactor:ci .
+
       - name: Apply EF Core migrations to CI database
         run: >
           dotnet ef database update

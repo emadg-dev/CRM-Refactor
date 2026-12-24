@@ -293,11 +293,11 @@ The historical Compose Crm database contained one Contact and eight Activities, 
 
 ## 11. Running the Test Suite
 
-1. Start the local Compose SQL Server and RabbitMQ services, or provide equivalent isolated test services.
+1. Start the local Compose SQL Server and RabbitMQ services, or provide equivalent isolated test services. Do not start the application Worker during the test run. If it is already running, stop it before tests and restart it afterward; the live Outbox Publisher competes with test publishers for the same database rows.
 2. Set `CRM_TEST_CONNECTION_STRING` to a test database on the SQL Server instance. The login must be able to create and drop temporary databases for migration/script tests.
 3. Set `CRM_TEST_RABBITMQ_HOST`, `CRM_TEST_RABBITMQ_PORT`, `CRM_TEST_RABBITMQ_VHOST`, `CRM_TEST_RABBITMQ_USERNAME` and `CRM_TEST_RABBITMQ_PASSWORD` for broker integration tests.
 4. Run `dotnet test CRM.slnx -c Release`.
-5. Require zero failed and zero skipped tests for a full acceptance run. The current suite uses SQL Server integration fixtures and RabbitMQ directly; it does not require Testcontainers.
+5. Require zero failed and zero skipped tests for a full acceptance run. The current suite uses SQL Server integration fixtures and RabbitMQ directly; it does not require Testcontainers. GitHub Actions provisions these two services and does not start the application Worker.
 
 ## Stage 7 Production-Safe Tenant Migration Verification (2026-12-24)
 
@@ -334,3 +334,17 @@ The historical Compose Crm database contained one Contact and eight Activities, 
 - The idempotent `dev-seed.sql` was executed twice; exactly one Development Tenant and one Contact for that Tenant were present.
 - Compose configuration validates with `docker compose config --quiet`.
 - Full Stage 9 Release suite: **49 passed, 0 failed, 0 skipped** with SQL Server and RabbitMQ enabled.
+
+## Stage 10 Clean-Environment Acceptance (2026-12-24)
+
+| Scenario | Result | Evidence |
+|---|---|---|
+| Isolated Compose project and fresh named volumes | PASS | `crm-stage10-acceptance` used dedicated SQL Server/RabbitMQ volumes and host ports 15434, 5673, 15673 and 18080; the existing Compose project and volumes were not touched. |
+| Fresh SQL Server initialization and EF migration | PASS | `db-init` exited 0; Migrator applied the three pending migrations (TenantWebhookEndpoint/DeliveryLeases, OnlineIndexes, NotificationRetryIndex) and exited 0. |
+| API runtime | PASS | `GET /openapi/v1.json` returned HTTP 200 from the isolated API container. |
+| Worker runtime | PASS | Worker remained running with MassTransit connected to RabbitMQ and Outbox, Notification retry and Webhook retry services started; restart count 0; content root was `/app/worker`. |
+| Development seed on a fresh database | PASS | `dev-seed.sql` executed twice; both runs returned TenantId=1 and ContactId=1, and `GET /tenants` returned exactly the Development Tenant. |
+| Full Release suite on the isolated database and broker | PASS | 49 passed, 0 failed, 0 skipped after stopping the application Worker to avoid competition with test-owned Outbox rows. Worker was restarted and verified afterward. |
+| Docker image build | PASS | The repository multi-stage Dockerfile built `crm-refactor:stage10-acceptance`; all three API/Migrator/Worker restore and publish steps succeeded on Linux. |
+| CI workflow commands | PASS | `dotnet tool restore`, `dotnet restore`, Release build, corrected `dotnet ef database update`, and the Docker build step all succeeded locally. |
+| Build and whitespace | PASS | `dotnet build CRM.slnx -c Release --no-restore`: 0 warnings, 0 errors; `git diff --check` clean. |

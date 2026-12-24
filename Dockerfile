@@ -4,11 +4,11 @@ WORKDIR /src
 
 COPY . .
 RUN dotnet restore "src/CRM.Api/CRM.Api.csproj"
-RUN dotnet restore "src/Crm.Migrator/CRM.Migrator.csproj"
+RUN dotnet restore "src/CRM.Migrator/CRM.Migrator.csproj"
 RUN dotnet restore "src/CRM.Worker/CRM.Worker.csproj"
 
 RUN dotnet publish "src/CRM.Api/CRM.Api.csproj" --configuration Release --no-restore --output /app/publish/api
-RUN dotnet publish "src/Crm.Migrator/CRM.Migrator.csproj" --configuration Release --no-restore --output /app/publish/migrator
+RUN dotnet publish "src/CRM.Migrator/CRM.Migrator.csproj" --configuration Release --no-restore --output /app/publish/migrator
 RUN dotnet publish "src/CRM.Worker/CRM.Worker.csproj" --configuration Release --no-restore --output /app/publish/worker
 
 # Run using the smaller ASP.NET Core runtime image.

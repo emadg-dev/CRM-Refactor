@@ -79,10 +79,11 @@ docker compose down
 
 ## Build and test
 
+Build the solution locally:
+
 ```powershell
 dotnet restore CRM.slnx
 dotnet build CRM.slnx -c Release
-dotnet test CRM.slnx -c Release
 ```
 
 The full integration suite requires the Compose SQL Server and RabbitMQ services. Set these environment variables in the test process (use the credentials from `.env`):
@@ -94,7 +95,14 @@ $env:CRM_TEST_RABBITMQ_PORT = "5672"
 $env:CRM_TEST_RABBITMQ_VHOST = "/"
 $env:CRM_TEST_RABBITMQ_USERNAME = "<RABBITMQ_USERNAME>"
 $env:CRM_TEST_RABBITMQ_PASSWORD = "<RABBITMQ_PASSWORD>"
+```
+
+Stop the Compose Worker before running tests: its live Outbox Publisher would otherwise compete with test-owned Outbox rows and can make the two-publisher concurrency test time out. Restart the Worker after the test run. GitHub Actions provisions SQL Server and RabbitMQ without starting the application Worker.
+
+```powershell
+docker compose stop worker
 dotnet test CRM.slnx -c Release
+docker compose start worker
 ```
 
 Infrastructure-dependent tests are skipped when their required test connection variables are absent. A full acceptance run must provide both SQL Server and RabbitMQ settings and report zero skipped tests. Tests use unique data or temporary databases and clean up their fixtures.

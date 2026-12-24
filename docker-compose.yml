@@ -58,6 +58,7 @@ services:
         condition: service_completed_successfully
     environment:
       ConnectionStrings__Crm: "Server=sqlserver,1433;Database=Crm;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True;Encrypt=False"
+    working_dir: /app/migrator
     entrypoint: ["dotnet", "/app/migrator/CRM.Migrator.dll"]
     restart: "no"
 
@@ -120,6 +121,7 @@ services:
       WebhookDelivery__BatchSize: 50
       NotificationRetry__PollingIntervalSeconds: 5
       NotificationRetry__BatchSize: 50
+    working_dir: /app/worker
     entrypoint: ["dotnet", "/app/worker/CRM.Worker.dll"]
     restart: unless-stopped
 

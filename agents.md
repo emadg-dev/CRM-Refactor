@@ -145,7 +145,7 @@ Stage 1 has been implemented and committed:
 Current committed stage checkpoints:
 - Stage 7: `d1c5bbc` - production-safe multi-Tenant migration.
 - Stage 8: `cba2537` - durable delivery recovery and Skipped state.
-- Stage 9 documentation and deployment-script updates are staged but not yet committed.
+- Stage 9: `b8f657d` - documentation, ADRs, lifecycle notes, scripts and tests. Stage 10 local acceptance is complete (standard Docker build, isolated Compose, API/Worker, migration, seed and 49/49 tests). Stage 10 commit is pending; hosted CI, branch protection and a representative legacy backup rehearsal remain external gates.
 
 The current EF chain contains seven migrations. The generated `All_Migrations_Idempotent.sql` has been applied twice to an empty temporary SQL Server database; the expected migration history, indexes and FK shape were verified. A separate migration test verifies multi-Tenant legacy preservation and rollback for non-positive TenantIds. No Production database has been migrated.
 ### Important migration caution
