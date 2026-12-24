@@ -248,7 +248,7 @@ public sealed class WebhookDeliveryProcessor(
                 delivery.Status == DeliveryStatus.Pending &&
                 delivery.LeaseToken == leaseToken)
             .ExecuteUpdateAsync(setters => setters
-                .SetProperty(delivery => delivery.Status, DeliveryStatus.Failed)
+                .SetProperty(delivery => delivery.Status, DeliveryStatus.Skipped)
                 .SetProperty(delivery => delivery.AttemptCount, delivery => delivery.AttemptCount - 1)
                 .SetProperty(delivery => delivery.NextAttemptAt, (DateTime?)null)
                 .SetProperty(delivery => delivery.CompletedAt, DateTime.UtcNow)

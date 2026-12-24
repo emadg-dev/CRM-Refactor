@@ -29,6 +29,11 @@ public class ActivityDeliveryConfiguration : IEntityTypeConfiguration<ActivityDe
             .HasDatabaseName("IX_ActivityDelivery_DueRetries")
             .HasFilter("[Channel] = 2 AND [Status] = 0");
 
+        // Notification recovery is polled independently of RabbitMQ; keep its due scan indexed.
+        builder.HasIndex(delivery => new { delivery.NextAttemptAt, delivery.ActivityId })
+            .HasDatabaseName("IX_ActivityDelivery_NotificationDueRetries")
+            .HasFilter("[Channel] = 1 AND [Status] = 0");
+
         builder.HasOne<CrmActivity>()
             .WithMany()
             .HasForeignKey(delivery => delivery.ActivityId)

@@ -66,6 +66,10 @@ namespace CRM.Infrastructure.Migrations
 
                     b.HasKey("ActivityId", "Channel");
 
+                    b.HasIndex("NextAttemptAt", "ActivityId")
+                        .HasDatabaseName("IX_ActivityDelivery_NotificationDueRetries")
+                        .HasFilter("[Channel] = 1 AND [Status] = 0");
+
                     b.HasIndex("Channel", "Status", "NextAttemptAt")
                         .HasDatabaseName("IX_ActivityDelivery_DueRetries")
                         .HasFilter("[Channel] = 2 AND [Status] = 0");

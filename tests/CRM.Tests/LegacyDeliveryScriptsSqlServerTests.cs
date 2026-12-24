@@ -96,7 +96,7 @@ public sealed class LegacyDeliveryScriptsSqlServerTests
             Assert.NotNull(checkpoint.CompletedAt);
         }
 
-        // Re-running a completed RunId is a no-op and must not overwrite existing delivery states.
+        // Re-running a completed RunId does not reinsert deliveries or overwrite known states.
         await database.ExecuteBackfillAsync(firstRunId);
         await using (var verify = database.CreateContext())
         {
@@ -107,6 +107,28 @@ public sealed class LegacyDeliveryScriptsSqlServerTests
                 .Select(x => x.Status).SingleAsync());
         }
 
+        await using (var updateLegacyFlags = database.CreateContext())
+        {
+            var legacyActivity = await updateLegacyFlags.Activities.IgnoreQueryFilters()
+                .SingleAsync(x => x.Id == firstActivityId);
+            legacyActivity.WebhookSent = true;
+            await updateLegacyFlags.SaveChangesAsync();
+        }
+
+        // Reconciliation runs even when the checkpoint for this RunId is already complete.
+        await database.ExecuteBackfillAsync(firstRunId);
+        await using (var verify = database.CreateContext())
+        {
+            Assert.Equal(DeliveryStatus.Done, await verify.ActivityDeliveries.IgnoreQueryFilters()
+                .Where(x => x.ActivityId == firstActivityId && x.Channel == DeliveryChannel.Webhook)
+                .Select(x => x.Status).SingleAsync());
+            Assert.Equal(DeliveryStatus.LegacyUnknown, await verify.ActivityDeliveries.IgnoreQueryFilters()
+                .Where(x => x.ActivityId == secondActivityId && x.Channel == DeliveryChannel.Notification)
+                .Select(x => x.Status).SingleAsync());
+            Assert.Equal(DeliveryStatus.Failed, await verify.ActivityDeliveries.IgnoreQueryFilters()
+                .Where(x => x.ActivityId == firstActivityId && x.Channel == DeliveryChannel.Notification)
+                .Select(x => x.Status).SingleAsync());
+        }
         long thirdActivityId;
         await using (var seed = database.CreateContext())
         {
@@ -144,8 +166,8 @@ public sealed class LegacyDeliveryScriptsSqlServerTests
 
         var originalSecondEventId = await database.ReadOutboxEventIdAsync(secondActivityId);
         await database.ExecuteResolveAsync(
-            (firstActivityId, (int)DeliveryChannel.Webhook, "MarkDone",
-                "Confirmed by the historical webhook delivery audit record."),
+            (thirdActivityId, (int)DeliveryChannel.Notification, "MarkDone",
+                "Confirmed by the historical notification delivery audit record."),
             (secondActivityId, (int)DeliveryChannel.Notification, "Resend",
                 "Customer confirmed no notification was received; resend approved."));
 
@@ -156,6 +178,10 @@ public sealed class LegacyDeliveryScriptsSqlServerTests
                 .Select(x => x.Status).SingleAsync());
             Assert.Equal(DeliveryStatus.Failed, await verify.ActivityDeliveries.IgnoreQueryFilters()
                 .Where(x => x.ActivityId == firstActivityId && x.Channel == DeliveryChannel.Notification)
+                .Select(x => x.Status).SingleAsync());
+
+            Assert.Equal(DeliveryStatus.Done, await verify.ActivityDeliveries.IgnoreQueryFilters()
+                .Where(x => x.ActivityId == thirdActivityId && x.Channel == DeliveryChannel.Notification)
                 .Select(x => x.Status).SingleAsync());
 
             var resent = await verify.ActivityDeliveries.IgnoreQueryFilters()
@@ -174,7 +200,7 @@ public sealed class LegacyDeliveryScriptsSqlServerTests
                 $"SELECT ActivityId, Channel, Action, PreviousStatus, NewEventId FROM dbo.ActivityDeliveryReplayAudit ORDER BY ReplayAuditId")
                 .ToListAsync();
             Assert.Equal(2, audit.Count);
-            Assert.Contains(audit, x => x.ActivityId == firstActivityId && x.Action == "MarkDone" && x.NewEventId == null);
+            Assert.Contains(audit, x => x.ActivityId == thirdActivityId && x.Channel == (int)DeliveryChannel.Notification && x.Action == "MarkDone" && x.NewEventId == null);
             Assert.Contains(audit, x => x.ActivityId == secondActivityId && x.Action == "Resend" && x.NewEventId == newEventId);
         }
 
@@ -182,21 +208,21 @@ public sealed class LegacyDeliveryScriptsSqlServerTests
         await using (var mutate = database.CreateContext())
         {
             var otherChannel = await mutate.ActivityDeliveries.IgnoreQueryFilters()
-                .SingleAsync(x => x.ActivityId == thirdActivityId && x.Channel == DeliveryChannel.Webhook);
+                .SingleAsync(x => x.ActivityId == thirdActivityId && x.Channel == DeliveryChannel.Notification);
             otherChannel.Status = DeliveryStatus.Pending;
             await mutate.SaveChangesAsync();
         }
 
         var exception = await Assert.ThrowsAsync<SqlException>(() =>
             database.ExecuteResolveAsync(
-                (thirdActivityId, (int)DeliveryChannel.Notification, "Resend",
-                    "Reviewed request to resend notification after checking history.")));
+                (thirdActivityId, (int)DeliveryChannel.Webhook, "Resend",
+                    "Reviewed request to resend webhook after checking history.")));
         Assert.Equal(51105, exception.Number);
 
         await using (var verify = database.CreateContext())
         {
             Assert.Equal(DeliveryStatus.LegacyUnknown, await verify.ActivityDeliveries.IgnoreQueryFilters()
-                .Where(x => x.ActivityId == thirdActivityId && x.Channel == DeliveryChannel.Notification)
+                .Where(x => x.ActivityId == thirdActivityId && x.Channel == DeliveryChannel.Webhook)
                 .Select(x => x.Status).SingleAsync());
             Assert.Equal(2, await verify.Database.SqlQueryRaw<int>(
                 "SELECT COUNT(*) AS [Value] FROM dbo.ActivityDeliveryReplayAudit")

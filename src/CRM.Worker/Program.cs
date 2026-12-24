@@ -2,6 +2,7 @@ using CRM.Core.Contracts;
 using CRM.Infrastructure;
 using CRM.Worker.Consumers;
 using CRM.Worker.Outbox;
+using CRM.Worker.Notifications;
 using CRM.Worker.Webhooks;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,14 @@ builder.Services.Configure<OutboxPublisherOptions>(
     builder.Configuration.GetSection(OutboxPublisherOptions.SectionName));
 builder.Services.Configure<WebhookDeliveryOptions>(
     builder.Configuration.GetSection(WebhookDeliveryOptions.SectionName));
+builder.Services.Configure<NotificationRetryOptions>(
+    builder.Configuration.GetSection(NotificationRetryOptions.SectionName));
+
+builder.Services.Configure<MassTransitHostOptions>(options =>
+{
+    options.WaitUntilStarted = true;
+    options.StartTimeout = TimeSpan.FromSeconds(30);
+});
 
 builder.Services.AddHttpClient("webhooks", client =>
 {
@@ -34,6 +43,7 @@ builder.Services.AddHttpClient("webhooks", client =>
 });
 
 builder.Services.AddScoped<WebhookDeliveryProcessor>();
+builder.Services.AddScoped<NotificationDeliveryProcessor>();
 
 builder.Services.AddMassTransit(x =>
 {
@@ -113,5 +123,6 @@ builder.Services.AddMassTransit(x =>
 
 builder.Services.AddHostedService<OutboxPublisherService>();
 builder.Services.AddHostedService<WebhookRetryService>();
+builder.Services.AddHostedService<NotificationRetryService>();
 
 await builder.Build().RunAsync();

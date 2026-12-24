@@ -3,6 +3,7 @@ using CRM.Core.Entities;
 using CRM.Core.Enums;
 using CRM.Infrastructure;
 using CRM.Worker.Consumers;
+using CRM.Worker.Notifications;
 using MassTransit;
 using MassTransit.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -54,6 +55,7 @@ public sealed class NotificationConsumerSqlServerTests
             var services = new ServiceCollection();
             services.AddLogging();
             services.AddDbContext<CrmDbContext>(builder => builder.UseSqlServer(connectionString));
+            services.AddScoped<NotificationDeliveryProcessor>();
             services.AddMassTransitTestHarness(configuration =>
             {
                 configuration.AddConsumer<NotificationConsumer>();
@@ -169,6 +171,7 @@ public sealed class NotificationConsumerSqlServerTests
             var services = new ServiceCollection();
             services.AddLogging();
             services.AddDbContext<CrmDbContext>(builder => builder.UseSqlServer(connectionString));
+            services.AddScoped<NotificationDeliveryProcessor>();
             services.AddMassTransitTestHarness(configuration =>
             {
                 configuration.AddConsumer<NotificationConsumer>();

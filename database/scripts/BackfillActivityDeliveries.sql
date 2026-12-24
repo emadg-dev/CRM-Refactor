@@ -1,9 +1,9 @@
 /*
     Legacy ActivityDelivery backfill.
     Dry-run is the default. Reuse @RunId to resume an interrupted run.
-    Use a NEW @RunId for final reconciliation after legacy delivery dispatchers are stopped.
+    Every apply execution reconciles LegacyUnknown rows whose legacy flag is now true, regardless of RunId/checkpoint.
     Do not run legacy and new delivery dispatchers concurrently; they do not share a delivery lease.
-    Existing Delivery rows are never overwritten or downgraded.
+    Existing Delivery rows are never downgraded; only LegacyUnknown can be promoted to Done during reconciliation.
 */
 SET QUOTED_IDENTIFIER ON;
 SET NOCOUNT ON;
@@ -49,6 +49,14 @@ BEGIN
     LEFT JOIN dbo.ActivityDelivery AS d1 ON d1.ActivityId = a.Id AND d1.Channel = 1
     LEFT JOIN dbo.ActivityDelivery AS d2 ON d2.ActivityId = a.Id AND d2.Channel = 2;
 
+    SELECT d.Channel, COUNT_BIG(*) AS LegacyUnknownReadyToReconcile
+    FROM dbo.ActivityDelivery AS d
+    INNER JOIN dbo.crmActivity AS a ON a.Id = d.ActivityId
+    WHERE d.Status = 3
+      AND ((d.Channel = 1 AND a.NotificationCreated = 1)
+        OR (d.Channel = 2 AND a.WebhookSent = 1))
+    GROUP BY d.Channel
+    ORDER BY d.Channel;
     PRINT 'DRY RUN ONLY. No rows were changed. Set @ApplyChanges = 1 to execute.';
     RETURN;
 END;
@@ -67,12 +75,12 @@ BEGIN
 END;
 
 DECLARE @LockResult int;
-DECLARE @LockResource nvarchar(255) = CONCAT(N'CRM.ActivityDeliveryBackfill.', CONVERT(nvarchar(36), @RunId));
+DECLARE @LockResource nvarchar(255) = N'CRM.ActivityDeliveryBackfill';
 EXEC @LockResult = sys.sp_getapplock
     @Resource = @LockResource,
     @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;
 IF @LockResult < 0
-    THROW 51004, 'Another process is already executing this Backfill RunId.', 1;
+    THROW 51004, 'Another backfill process is already executing.', 1;
 
 IF NOT EXISTS (SELECT 1 FROM dbo.ActivityDeliveryBackfillCheckpoint WHERE RunId = @RunId)
     INSERT dbo.ActivityDeliveryBackfillCheckpoint (RunId, LastActivityId) VALUES (@RunId, 0);
@@ -85,7 +93,7 @@ SELECT @LastActivityId = LastActivityId
 FROM dbo.ActivityDeliveryBackfillCheckpoint WHERE RunId = @RunId;
 
 IF EXISTS (SELECT 1 FROM dbo.ActivityDeliveryBackfillCheckpoint WHERE RunId = @RunId AND CompletedAt IS NOT NULL)
-    PRINT 'This RunId is already complete. Use a new RunId for final reconciliation.';
+    PRINT 'This RunId is already complete. The independent reconciliation pass will still run.';
 ELSE
 BEGIN
     CREATE TABLE #ActivityBatch
@@ -152,6 +160,39 @@ BEGIN
     END;
 END;
 
+-- Reconcile independently of the checkpoint. This also runs when @RunId is already complete.
+-- Process in small batches to avoid a single large update on the legacy tables.
+DECLARE @ReconciledCount bigint = 0;
+WHILE 1 = 1
+BEGIN
+    ;WITH ReconciliationBatch AS
+    (
+        SELECT TOP (@BatchSize) d.ActivityId, d.Channel
+        FROM dbo.ActivityDelivery AS d WITH (UPDLOCK, READPAST, ROWLOCK)
+        INNER JOIN dbo.crmActivity AS a ON a.Id = d.ActivityId
+        WHERE d.Status = 3
+          AND ((d.Channel = 1 AND a.NotificationCreated = 1)
+            OR (d.Channel = 2 AND a.WebhookSent = 1))
+        ORDER BY d.ActivityId, d.Channel
+    )
+    UPDATE delivery
+    SET Status = 1,
+        CompletedAt = SYSUTCDATETIME(),
+        NextAttemptAt = NULL,
+        LastError = NULL,
+        LeaseUntil = NULL,
+        LeaseToken = NULL
+    FROM dbo.ActivityDelivery AS delivery
+    INNER JOIN ReconciliationBatch AS batch
+        ON batch.ActivityId = delivery.ActivityId
+       AND batch.Channel = delivery.Channel;
+
+    SET @BatchCount = @@ROWCOUNT;
+    SET @ReconciledCount += @BatchCount;
+    IF @BatchCount = 0 BREAK;
+END;
+
+PRINT CONCAT('LegacyUnknown deliveries reconciled to Done: ', @ReconciledCount);
 EXEC sys.sp_releaseapplock
     @Resource = @LockResource,
     @LockOwner = 'Session';

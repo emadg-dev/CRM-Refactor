@@ -50,6 +50,46 @@ public sealed class WebhookDeliveryProcessorSqlServerTests
         }
     }
 
+    [SqlServerTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProcessAsync_SkipsDeliveryWhenEndpointIsMissingOrDisabled(bool removeEndpoint)
+    {
+        await using var fixture = await SqlFixture.CreateAsync();
+        if (removeEndpoint)
+        {
+            await fixture.Db.TenantWebhookEndpoints.IgnoreQueryFilters()
+                .Where(endpoint => endpoint.TenantId == fixture.TenantId)
+                .ExecuteDeleteAsync();
+        }
+        else
+        {
+            await fixture.Db.TenantWebhookEndpoints.IgnoreQueryFilters()
+                .Where(endpoint => endpoint.TenantId == fixture.TenantId)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(endpoint => endpoint.IsEnabled, false));
+        }
+
+        var requestCount = 0;
+        var handler = new StubHandler((_, _) =>
+        {
+            requestCount++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+
+        await fixture.CreateProcessor(handler).ProcessAsync(fixture.Message, CancellationToken.None);
+
+        var delivery = await fixture.ReadDeliveryAsync();
+        Assert.Equal(DeliveryStatus.Skipped, delivery.Status);
+        Assert.Equal(0, delivery.AttemptCount);
+        Assert.Equal(0, requestCount);
+        Assert.NotNull(delivery.CompletedAt);
+        Assert.Null(delivery.NextAttemptAt);
+        Assert.Null(delivery.LeaseToken);
+        Assert.Null(delivery.LeaseUntil);
+        Assert.Contains(removeEndpoint ? "No Webhook endpoint" : "disabled", delivery.LastError,
+            StringComparison.OrdinalIgnoreCase);
+    }
+
     [SqlServerFact]
     public async Task ProcessAsync_HonorsLongerRetryAfterHeader()
     {

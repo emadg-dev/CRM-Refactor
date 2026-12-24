@@ -103,11 +103,13 @@ public sealed class MigrationSqlServerTests
                           (object_id = OBJECT_ID(N'dbo.cntContact') AND name = N'IX_cntContact_TenantId' AND is_unique = 0)
                           OR
                           (object_id = OBJECT_ID(N'dbo.crmActivity') AND name = N'UX_crmActivity_TenantId_RequestKey' AND is_unique = 1)
+                          OR
+                          (object_id = OBJECT_ID(N'dbo.ActivityDelivery') AND name = N'IX_ActivityDelivery_NotificationDueRetries' AND is_unique = 0)
                       )
                     """)
                     .SingleAsync();
 
-                Assert.Equal(2, onlineIndexes);
+                Assert.Equal(3, onlineIndexes);
                 var tenantForeignKeys = await db.Database.SqlQueryRaw<int>(
                     """
                     SELECT COUNT(*) AS [Value]
