@@ -1,6 +1,6 @@
 using CRM.Api.Features.Activities;
 
-namespace Crm.Tests.Activities;
+namespace CRM.Tests.Activities;
 
 public sealed class ActivityRequestCanonicalizerTests
 {

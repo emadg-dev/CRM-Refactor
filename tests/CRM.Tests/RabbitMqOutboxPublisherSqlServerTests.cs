@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
-namespace Crm.Tests;
+namespace CRM.Tests;
 
 public sealed class RabbitMqOutboxPublisherSqlServerTests
 {

@@ -1,12 +1,12 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/Crm.Api/CRM.Api.csproj" />
-    <Project Path="src/Crm.Core/CRM.Core.csproj" />
-    <Project Path="src/Crm.Infrastructure/Crm.Infrastructure.csproj" DisplayName="CRM.Infrastructure" />
-    <Project Path="src/Crm.Migrator/CRM.Migrator.csproj" />
-    <Project Path="src/Crm.Worker/CRM.Worker.csproj" />
+    <Project Path="src/CRM.Api/CRM.Api.csproj" />
+    <Project Path="src/CRM.Core/CRM.Core.csproj" />
+    <Project Path="src/CRM.Infrastructure/CRM.Infrastructure.csproj" DisplayName="CRM.Infrastructure" />
+    <Project Path="src/CRM.Migrator/CRM.Migrator.csproj" />
+    <Project Path="src/CRM.Worker/CRM.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/Crm.Tests/Crm.Tests.csproj" />
+    <Project Path="tests/CRM.Tests/CRM.Tests.csproj" DisplayName="CRM.Tests" />
   </Folder>
 </Solution>

@@ -4,7 +4,7 @@ using CRM.Infrastructure;
 using CRM.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
-namespace Crm.Tests;
+namespace CRM.Tests;
 
 public sealed class ActivityRegistrationSqlServerTests
 {

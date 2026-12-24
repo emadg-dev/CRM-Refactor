@@ -8,7 +8,7 @@ using MassTransit.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Crm.Tests;
+namespace CRM.Tests;
 
 public sealed class NotificationConsumerSqlServerTests
 {

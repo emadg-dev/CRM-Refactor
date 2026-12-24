@@ -3,7 +3,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
-namespace Crm.Tests;
+namespace CRM.Tests;
 
 public sealed class MigrationSqlServerTests
 {

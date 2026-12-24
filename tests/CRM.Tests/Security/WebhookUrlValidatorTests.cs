@@ -1,6 +1,6 @@
 using CRM.Infrastructure.Security;
 
-namespace Crm.Tests.Security;
+namespace CRM.Tests.Security;
 
 public sealed class WebhookUrlValidatorTests
 {
