@@ -1,0 +1,106 @@
+name: CRM CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crm-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: "Crm-CI_Only-Password!2026"
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Crm-CI_Only-Password!2026' -C -Q 'SELECT 1' || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+          --health-start-period 30s
+
+      rabbitmq:
+        image: rabbitmq:4-management
+        env:
+          RABBITMQ_DEFAULT_USER: crm_ci
+          RABBITMQ_DEFAULT_PASS: crm-ci-only-password
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 20s
+
+    env:
+      DOTNET_NOLOGO: true
+      CRM_TEST_CONNECTION_STRING: "Server=127.0.0.1,1433;Database=Crm;User Id=sa;Password=Crm-CI_Only-Password!2026;TrustServerCertificate=True;Encrypt=False"
+      CRM_TEST_RABBITMQ_HOST: 127.0.0.1
+      CRM_TEST_RABBITMQ_PORT: 5672
+      CRM_TEST_RABBITMQ_VHOST: /
+      CRM_TEST_RABBITMQ_USERNAME: crm_ci
+      CRM_TEST_RABBITMQ_PASSWORD: crm-ci-only-password
+      ConnectionStrings__Crm: "Server=127.0.0.1,1433;Database=Crm;User Id=sa;Password=Crm-CI_Only-Password!2026;TrustServerCertificate=True;Encrypt=False"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore local .NET tools
+        run: dotnet tool restore
+
+      - name: Restore solution
+        run: dotnet restore CRM.slnx
+
+      - name: Build solution
+        run: dotnet build CRM.slnx --configuration Release --no-restore
+
+      - name: Apply EF Core migrations to CI database
+        run: >
+          dotnet ef database update
+          --project src/Crm.Infrastructure/CRM.Infrastructure.csproj
+          --startup-project src/CRM.Api/CRM.Api.csproj
+          --context CrmDbContext
+          --configuration Release
+
+      - name: Run unit and integration tests
+        run: >
+          dotnet test CRM.slnx
+          --configuration Release
+          --no-build
+          --logger "trx;LogFileName=crm-tests.trx"
+          --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crm-test-results
+          path: TestResults/
+          if-no-files-found: warn
+          retention-days: 14

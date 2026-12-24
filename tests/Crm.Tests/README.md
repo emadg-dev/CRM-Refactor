@@ -53,6 +53,8 @@ Without CRM_TEST_CONNECTION_STRING, SQL Server integration tests are reported as
 
 ## Current coverage boundaries
 
-The automated suite covers Tenant filters, Activity idempotency and concurrent requests, Webhook response classification/retry/timeout, Notification deduplication and rollback/redelivery, Outbox publishing and a live RabbitMQ publish path.
+The automated suite covers Tenant filters, Activity idempotency and concurrent requests, Webhook response classification/retry/timeout, Notification deduplication and rollback/redelivery, Backfill/replay SQL scripts, Outbox publish failure/retry, expired-lease recovery through live RabbitMQ, fresh-database migrations and two concurrent Publishers processing 20 messages without duplicate delivery.
 
-Backfill/replay SQL scripts, migration acceptance against a simulated legacy database, broker Nack/outage recovery, multi-Publisher contention and the complete HTTP API-to-external-Webhook path still have separate manual verification or remain future automation work. See the repository-root TEST_PLAN.md for the detailed matrix and evidence.
+The full suite is run by .github/workflows/ci.yml on pushes to main, pull requests targeting main and manual dispatch. The workflow provisions ephemeral SQL Server 2022 and RabbitMQ services, applies EF migrations, builds Release and runs tests without skipping infrastructure-dependent cases.
+
+Still open: actual broker stop/restart or broker-generated AMQP Nack during an in-flight publish, migration acceptance against a historical legacy schema, and the complete HTTP API-to-external-Webhook path. See the repository-root TEST_PLAN.md for the detailed matrix and evidence.

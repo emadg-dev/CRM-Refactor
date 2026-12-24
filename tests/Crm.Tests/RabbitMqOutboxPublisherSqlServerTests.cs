@@ -16,7 +16,7 @@ namespace Crm.Tests;
 public sealed class RabbitMqOutboxPublisherSqlServerTests
 {
     [RabbitMqSqlServerFact]
-    public async Task Publisher_PublishesToRabbitMqAndPersistsPublishedAtAfterBrokerAcceptance()
+    public async Task Publisher_RecoversExpiredLeaseAfterTransientBrokerFailureAndPersistsPublishedAt()
     {
         var connectionString = Environment.GetEnvironmentVariable("CRM_TEST_CONNECTION_STRING")!;
         var host = Environment.GetEnvironmentVariable("CRM_TEST_RABBITMQ_HOST")!;
@@ -60,7 +60,10 @@ public sealed class RabbitMqOutboxPublisherSqlServerTests
                 EventId = eventId,
                 ActivityId = activityId,
                 EventType = "ActivityCreated.v1",
-                Payload = JsonSerializer.Serialize(message)
+                Payload = JsonSerializer.Serialize(message),
+                AttemptCount = 1,
+                LastError = "Simulated transient RabbitMQ outage before this retry.",
+                LeaseUntil = DateTime.UtcNow.AddSeconds(-5)
             });
             await seed.SaveChangesAsync();
         }
@@ -125,6 +128,14 @@ public sealed class RabbitMqOutboxPublisherSqlServerTests
             }
 
                 Assert.NotNull(publishedAt);
+
+                await using var verifyRecovery = new CrmDbContext(options);
+                var recovered = await verifyRecovery.OutboxMessages.IgnoreQueryFilters().AsNoTracking()
+                    .SingleAsync(x => x.EventId == eventId);
+                Assert.Equal(1, recovered.AttemptCount);
+                Assert.Null(recovered.LastError);
+                Assert.Null(recovered.LeaseToken);
+                Assert.Null(recovered.LeaseUntil);
             }
             finally
             {

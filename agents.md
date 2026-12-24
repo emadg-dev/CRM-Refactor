@@ -215,8 +215,8 @@ Before committing:
 4. **Stage 3 — Outbox Publisher with lease and Publisher Confirm.**
 5. **Stage 4 — Notification and Webhook consumers, retries and compatibility flags.**
 6. **Stage 5 — Backfill, reconciliation, controlled replay and verification.**
-7. **Stage 6 — Automated tests:** completed with 39/39 passing across unit tests, SQL Server integration, fresh-database migration, Notification redelivery rollback, Webhook processing and live RabbitMQ publishing. Automated Backfill/migration acceptance, broker failure/contended Publisher scenarios, full API-to-external-Webhook flow and CI remain open.
-8. **Stage 7 — Documentation and production readiness:** Compose includes SQL Server, db-init, migrator, API, RabbitMQ and Worker. README, architecture/runbooks, CI and production authorization/observability work remain open.
+7. **Stage 6 — Automated tests:** completed with 42/42 passing across unit tests, SQL Server integration, Backfill/replay SQL scripts, fresh-database migration, Notification redelivery rollback, Webhook processing, Outbox failure/recovery and live RabbitMQ two-Publisher contention. GitHub Actions workflow is authored locally for push/PR to main. Actual broker stop/restart or AMQP Nack injection, historical legacy-schema migration acceptance, full API-to-external-Webhook flow, hosted CI verification and branch protection remain open.
+8. **Stage 7 — Documentation and production readiness:** Compose includes SQL Server, db-init, migrator, API, RabbitMQ and Worker. README, architecture/runbooks, hosted CI verification/branch protection and production authorization/observability work remain open.
 
 ## 9. Required collaboration behavior
 

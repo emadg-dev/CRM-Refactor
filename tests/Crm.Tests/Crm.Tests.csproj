@@ -21,6 +21,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="..\..\database\scripts\BackfillActivityDeliveries.sql"
+          Link="Scripts\BackfillActivityDeliveries.sql"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\database\scripts\ResolveLegacyActivityDeliveries.sql"
+          Link="Scripts\ResolveLegacyActivityDeliveries.sql"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\CRM.Api\CRM.Api.csproj" />
     <ProjectReference Include="..\..\src\Crm.Infrastructure\CRM.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\CRM.Worker\CRM.Worker.csproj" />
