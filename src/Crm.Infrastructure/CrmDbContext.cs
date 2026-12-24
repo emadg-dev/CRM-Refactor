@@ -14,6 +14,7 @@ public class CrmDbContext(
     public DbSet<ActivityDelivery> ActivityDeliveries => Set<ActivityDelivery>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<TenantWebhookEndpoint> TenantWebhookEndpoints => Set<TenantWebhookEndpoint>();
 
     /// <summary>
     /// Null until a trusted tenant has been resolved for this DbContext scope.
@@ -30,6 +31,9 @@ public class CrmDbContext(
 
         modelBuilder.Entity<CrmActivity>()
             .HasQueryFilter(activity => activity.TenantId == CurrentTenantId);
+
+        modelBuilder.Entity<TenantWebhookEndpoint>()
+            .HasQueryFilter(endpoint => endpoint.TenantId == CurrentTenantId);
 
         // These entities inherit their tenant ownership through the Activity relationship.
         modelBuilder.Entity<ActivityDelivery>()

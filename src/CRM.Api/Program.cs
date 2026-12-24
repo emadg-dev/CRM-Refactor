@@ -1,5 +1,6 @@
 using CRM.Api.Features.Activities;
 using CRM.Api.Features.Tenancy;
+using CRM.Api.Features.Webhooks;
 using CRM.Infrastructure;
 using CRM.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -32,5 +33,6 @@ app.UseMiddleware<TenantContextMiddleware>();
 
 app.MapTenantEndpoints();
 app.MapActivityEndpoints();
+app.MapWebhookSettingsEndpoints();
 
 app.Run();

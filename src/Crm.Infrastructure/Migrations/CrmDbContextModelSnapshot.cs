@@ -50,6 +50,12 @@ namespace CRM.Infrastructure.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<Guid?>("LeaseToken")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("LeaseUntil")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime?>("NextAttemptAt")
                         .HasColumnType("datetime2");
 
@@ -59,6 +65,10 @@ namespace CRM.Infrastructure.Migrations
                         .HasDefaultValue(0);
 
                     b.HasKey("ActivityId", "Channel");
+
+                    b.HasIndex("Channel", "Status", "NextAttemptAt")
+                        .HasDatabaseName("IX_ActivityDelivery_DueRetries")
+                        .HasFilter("[Channel] = 2 AND [Status] = 0");
 
                     b.ToTable("ActivityDelivery", (string)null);
                 });
@@ -249,6 +259,39 @@ namespace CRM.Infrastructure.Migrations
                     b.ToTable("Tenants", (string)null);
                 });
 
+            modelBuilder.Entity("CRM.Core.Entities.TenantWebhookEndpoint", b =>
+                {
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("AuthenticationType")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("TenantWebhookEndpoint", (string)null);
+                });
+
             modelBuilder.Entity("CRM.Core.Entities.ActivityDelivery", b =>
                 {
                     b.HasOne("CRM.Core.Entities.CrmActivity", null)
@@ -297,6 +340,15 @@ namespace CRM.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ActivityId")
                         .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CRM.Core.Entities.TenantWebhookEndpoint", b =>
+                {
+                    b.HasOne("CRM.Core.Entities.Tenant", null)
+                        .WithOne()
+                        .HasForeignKey("CRM.Core.Entities.TenantWebhookEndpoint", "TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 #pragma warning restore 612, 618
