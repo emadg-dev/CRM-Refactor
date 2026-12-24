@@ -22,7 +22,7 @@ The target design makes Activity registration durable and atomic, while Notifica
 - Persistence: EF Core 10 + SQL Server
 - Messaging: RabbitMQ
 - Worker: .NET BackgroundService
-- Tests: xUnit; integration/concurrency tests must use real SQL Server (Testcontainers is the planned approach).
+- Tests: xUnit; SQL Server and RabbitMQ integration tests run against isolated Docker Compose services. Testcontainers is deferred.
 - Current branch: `main`
 
 ### Project responsibilities
@@ -194,7 +194,7 @@ Before committing:
 - Runnable endpoint requests: `src/CRM.Api/Requests/Activities/register-activity.http`.
 - Development-only seed: `database/scripts/dev-seed.sql`; run manually against the isolated Compose database only.
 - Manual SQL Server integration verification passed for 201/200/409/404/400 responses, JSON property-order independence, Title trim/case preservation, case-sensitive keys, Tenant isolation, 20 concurrent duplicate requests and monotonic LastActivityAt.
-- The formal xUnit test project and injected transaction-rollback test remain open.
+- The xUnit test project now covers canonicalization, Tenant filters, SQL Server idempotency/concurrency, Webhook processing, Notification redelivery rollback and Outbox publishing. Activity-registration-specific fault injection remains open.
 - The case-sensitive RequestKey migration has been applied to the isolated Compose database; EF reports no pending model changes.
 - The Stage 2 API was verified through a local host process on `http://localhost:5056`. The current route is `POST /activities` and requires `X-Tenant-Id`; the old tenant route returns 404. The Docker image has not yet been rebuilt with the latest Stage 2 source; do not assume the API container on port 8080 contains the latest source.
 
@@ -211,12 +211,12 @@ Before committing:
 
 1. **Stage 0 — Baseline and project structure:** completed and committed.
 2. **Stage 1 — Expand schema:** implemented and committed; the isolated Compose database has been migrated with EF, while direct idempotent-script execution and migration against a simulated Legacy database remain open.
-3. **Stage 2 — Transactional Activity registration and Idempotency:** endpoint implemented and manually verified; automated tests and rollback fault injection remain open.
+3. **Stage 2 — Transactional Activity registration and Idempotency:** endpoint implemented and manually verified; automated SQL tests now cover idempotency, Tenant-scoped keys, case sensitivity, monotonic LastActivityAt and 20 concurrent requests. Registration-specific transaction fault injection remains open.
 4. **Stage 3 — Outbox Publisher with lease and Publisher Confirm.**
 5. **Stage 4 — Notification and Webhook consumers, retries and compatibility flags.**
 6. **Stage 5 — Backfill, reconciliation, controlled replay and verification.**
-7. **Stage 6 — SQL Server integration, concurrency and end-to-end tests.**
-8. **Stage 7 — Docker Compose, README and architecture/runbook documentation:** Compose now includes SQL Server, db-init, the one-shot EF migrator and API; Worker/RabbitMQ and the remaining docs are open.
+7. **Stage 6 — Automated tests:** completed with 39/39 passing across unit tests, SQL Server integration, fresh-database migration, Notification redelivery rollback, Webhook processing and live RabbitMQ publishing. Automated Backfill/migration acceptance, broker failure/contended Publisher scenarios, full API-to-external-Webhook flow and CI remain open.
+8. **Stage 7 — Documentation and production readiness:** Compose includes SQL Server, db-init, migrator, API, RabbitMQ and Worker. README, architecture/runbooks, CI and production authorization/observability work remain open.
 
 ## 9. Required collaboration behavior
 
@@ -249,7 +249,7 @@ The initial local container setup is implemented for the current executable scop
 - src/CRM.Api/appsettings.json must not contain database credentials or a connection string. The API reads ConnectionStrings__Crm from environment variables (standard .NET configuration mapping). Docker Compose injects it from the ignored root .env. For local dotnet run, set $env:ConnectionStrings__Crm in the shell or use .NET User Secrets; .env is loaded automatically by Docker Compose, not by dotnet run.
 - EF migrations are applied by the dedicated one-shot `migrator` Compose service before API startup, not by API startup itself. This automatic migration behavior is scoped to the isolated local Compose database on host port 1434; never point this Compose stack at the host SQL Server on port 1433 or a production/unknown database.
 - The migrator uses the EF migration assembly in CRM.Infrastructure and applies pending migrations through `Database.MigrateAsync()`. Inspect migration code and target connection before running Compose. The current Baseline migration conditionally creates simplified legacy tables when absent; it does not validate an existing legacy schema.
-- The compose stack intentionally excludes CRM.Worker and RabbitMQ until the Worker has an executable entry point and the messaging integration is implemented.
+- Compose includes CRM.Worker and RabbitMQ. Outbox publishing is enabled after the durable Notification and Webhook queues are declared and verified.
 
 Commands from the repository root:
 

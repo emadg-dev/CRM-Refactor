@@ -12,6 +12,10 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Crm.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\CRM.Core\CRM.Core.csproj" />
     <ProjectReference Include="..\Crm.Infrastructure\CRM.Infrastructure.csproj" />
   </ItemGroup>

@@ -6,4 +6,7 @@
     <Project Path="src/Crm.Migrator/CRM.Migrator.csproj" />
     <Project Path="src/Crm.Worker/CRM.Worker.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Crm.Tests/Crm.Tests.csproj" />
+  </Folder>
 </Solution>
