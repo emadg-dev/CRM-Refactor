@@ -83,7 +83,7 @@ jobs:
       - name: Apply EF Core migrations to CI database
         run: >
           dotnet ef database update
-          --project src/Crm.Infrastructure/CRM.Infrastructure.csproj
+          --project src/CRM.Infrastructure/CRM.Infrastructure.csproj
           --startup-project src/CRM.Api/CRM.Api.csproj
           --context CrmDbContext
           --configuration Release

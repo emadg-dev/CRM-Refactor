@@ -1,59 +1,3 @@
-IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL
-BEGIN
-    CREATE TABLE [__EFMigrationsHistory] (
-        [MigrationId] nvarchar(150) NOT NULL,
-        [ProductVersion] nvarchar(32) NOT NULL,
-        CONSTRAINT [PK___EFMigrationsHistory] PRIMARY KEY ([MigrationId])
-    );
-END;
-GO
-
-BEGIN TRANSACTION;
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261222172147_Baseline'
-)
-BEGIN
-    IF OBJECT_ID(N'dbo.cntContact', N'U') IS NULL
-    BEGIN
-        CREATE TABLE [dbo].[cntContact]
-        (
-            [Id] BIGINT NOT NULL,
-            [TenantId] INT NOT NULL,
-            [LastActivityAt] DATETIME2 NULL,
-            CONSTRAINT [PK_cntContact] PRIMARY KEY ([Id])
-        );
-    END;
-
-    IF OBJECT_ID(N'dbo.crmActivity', N'U') IS NULL
-    BEGIN
-        CREATE TABLE [dbo].[crmActivity]
-        (
-            [Id] BIGINT IDENTITY(1,1) NOT NULL,
-            [TenantId] INT NOT NULL,
-            [ContactId] BIGINT NOT NULL,
-            [Title] NVARCHAR(200) NOT NULL,
-            [CreatedAt] DATETIME2 NOT NULL
-                CONSTRAINT [DF_crmActivity_CreatedAt] DEFAULT (SYSUTCDATETIME()),
-            [WebhookSent] BIT NOT NULL,
-            [NotificationCreated] BIT NOT NULL,
-            CONSTRAINT [PK_crmActivity] PRIMARY KEY ([Id])
-        );
-    END;
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261222172147_Baseline'
-)
-BEGIN
-    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261222172147_Baseline', N'10.0.16');
-END;
-
-COMMIT;
-GO
-
 BEGIN TRANSACTION;
 IF NOT EXISTS (
     SELECT * FROM [__EFMigrationsHistory]
@@ -125,14 +69,6 @@ BEGIN
         CONSTRAINT [PK_OutboxMessage] PRIMARY KEY ([Id]),
         CONSTRAINT [FK_OutboxMessage_crmActivity_ActivityId] FOREIGN KEY ([ActivityId]) REFERENCES [crmActivity] ([Id])
     );
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223115634_ExpandActivityDeliveryOutbox'
-)
-BEGIN
-    EXEC(N'CREATE UNIQUE INDEX [UX_crmActivity_TenantId_RequestKey] ON [crmActivity] ([TenantId], [RequestKey]) WHERE [RequestKey] IS NOT NULL');
 END;
 
 IF NOT EXISTS (

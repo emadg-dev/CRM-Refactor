@@ -21,22 +21,50 @@ BEGIN
     IF EXISTS
     (
         SELECT 1
-        FROM dbo.cntContact AS contact
-        LEFT JOIN dbo.Tenants AS tenant ON tenant.TenantId = contact.TenantId
-        WHERE tenant.TenantId IS NULL
-    )
-    OR EXISTS
-    (
-        SELECT 1
-        FROM dbo.crmActivity AS activity
-        LEFT JOIN dbo.Tenants AS tenant ON tenant.TenantId = activity.TenantId
-        WHERE tenant.TenantId IS NULL
+        FROM
+        (
+            SELECT TenantId FROM dbo.cntContact
+            UNION
+            SELECT TenantId FROM dbo.crmActivity
+        ) AS legacyTenants
+        WHERE TenantId <= 0
     )
     BEGIN
-        THROW 51000,
-            'Tenant migration blocked: existing Contacts or Activities reference TenantIds that do not exist in dbo.Tenants. Register or reconcile those Tenants explicitly before retrying.',
+        THROW 51001,
+            'Tenant migration blocked: legacy rows contain a non-positive TenantId. Correct those rows before retrying.',
             1;
     END;
+
+    SET IDENTITY_INSERT dbo.Tenants ON;
+
+    BEGIN TRY
+        INSERT INTO dbo.Tenants (TenantId, Name, IsActive)
+        SELECT
+            legacyTenants.TenantId,
+            CASE
+                WHEN legacyTenants.TenantId = 1 THEN N'Legacy Organization'
+                ELSE CONCAT(N'Legacy Tenant ', legacyTenants.TenantId)
+            END,
+            1
+        FROM
+        (
+            SELECT TenantId FROM dbo.cntContact
+            UNION
+            SELECT TenantId FROM dbo.crmActivity
+        ) AS legacyTenants
+        WHERE NOT EXISTS
+        (
+            SELECT 1
+            FROM dbo.Tenants AS tenant
+            WHERE tenant.TenantId = legacyTenants.TenantId
+        );
+    END TRY
+    BEGIN CATCH
+        SET IDENTITY_INSERT dbo.Tenants OFF;
+        THROW;
+    END CATCH;
+
+    SET IDENTITY_INSERT dbo.Tenants OFF;
 END;
 
 IF NOT EXISTS (
@@ -44,23 +72,13 @@ IF NOT EXISTS (
     WHERE [MigrationId] = N'20261223145926_AddTenantManagement'
 )
 BEGIN
-    CREATE INDEX [IX_cntContact_TenantId] ON [cntContact] ([TenantId]);
-END;
+    ALTER TABLE [dbo].[cntContact] WITH NOCHECK
+        ADD CONSTRAINT [FK_cntContact_Tenants_TenantId]
+        FOREIGN KEY ([TenantId]) REFERENCES [dbo].[Tenants] ([TenantId]);
 
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223145926_AddTenantManagement'
-)
-BEGIN
-    ALTER TABLE [cntContact] ADD CONSTRAINT [FK_cntContact_Tenants_TenantId] FOREIGN KEY ([TenantId]) REFERENCES [Tenants] ([TenantId]);
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223145926_AddTenantManagement'
-)
-BEGIN
-    ALTER TABLE [crmActivity] ADD CONSTRAINT [FK_crmActivity_Tenants_TenantId] FOREIGN KEY ([TenantId]) REFERENCES [Tenants] ([TenantId]);
+    ALTER TABLE [dbo].[crmActivity] WITH NOCHECK
+        ADD CONSTRAINT [FK_crmActivity_Tenants_TenantId]
+        FOREIGN KEY ([TenantId]) REFERENCES [dbo].[Tenants] ([TenantId]);
 END;
 
 IF NOT EXISTS (

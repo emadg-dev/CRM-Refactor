@@ -40,6 +40,6 @@ These are test-only overrides; they do not change the normal Compose configurati
 
 ## Remaining Verification
 
-- Notification Consumer redelivery after a database failure has not been manually fault-injected; cover it in Stage 6 automated integration tests.
+- This manual report predates the automated fault-injection coverage. Stage 6 later added a SQL Server test that injects a Notification insert failure, verifies transaction rollback, and verifies successful subsequent redelivery. Stage 8 adds independent database-scheduler recovery when RabbitMQ has moved the message to its error queue.
 - The multi-Worker checks are integration smoke tests, not sustained high-load stress tests.
 - No production database or production service was used.

@@ -24,6 +24,12 @@
     <None Include="..\..\database\scripts\BackfillActivityDeliveries.sql"
           Link="Scripts\BackfillActivityDeliveries.sql"
           CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\database\scripts\All_Migrations_Idempotent.sql"
+          Link="Scripts\All_Migrations_Idempotent.sql"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\database\scripts\dev-seed.sql"
+          Link="Scripts\dev-seed.sql"
+          CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\database\scripts\ResolveLegacyActivityDeliveries.sql"
           Link="Scripts\ResolveLegacyActivityDeliveries.sql"
           CopyToOutputDirectory="PreserveNewest" />

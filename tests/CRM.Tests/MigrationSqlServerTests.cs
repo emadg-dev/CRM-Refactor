@@ -8,6 +8,67 @@ namespace CRM.Tests;
 public sealed class MigrationSqlServerTests
 {
     [SqlServerFact]
+    public async Task MigrateAsync_RejectsNonPositiveLegacyTenantIdsAndRollsBack()
+    {
+        var baseConnectionString = Environment.GetEnvironmentVariable("CRM_TEST_CONNECTION_STRING")
+            ?? throw new InvalidOperationException("CRM_TEST_CONNECTION_STRING is required.");
+        var databaseName = "CrmMigrationInvalidTenant_" + Guid.NewGuid().ToString("N");
+        var masterBuilder = new SqlConnectionStringBuilder(baseConnectionString)
+        {
+            InitialCatalog = "master"
+        };
+        var databaseBuilder = new SqlConnectionStringBuilder(baseConnectionString)
+        {
+            InitialCatalog = databaseName
+        };
+        var databaseCreated = false;
+
+        try
+        {
+            await using (var master = new SqlConnection(masterBuilder.ConnectionString))
+            {
+                await master.OpenAsync();
+                await using var create = master.CreateCommand();
+                create.CommandText = $"CREATE DATABASE [{databaseName}]";
+                await create.ExecuteNonQueryAsync();
+                databaseCreated = true;
+            }
+
+            var options = new DbContextOptionsBuilder<CrmDbContext>()
+                .UseSqlServer(databaseBuilder.ConnectionString, sql => sql.CommandTimeout(300))
+                .Options;
+
+            await using var db = new CrmDbContext(options);
+            await db.Database.MigrateAsync("20261222172147_Baseline");
+            await db.Database.ExecuteSqlRawAsync(
+                "INSERT INTO dbo.cntContact (Id, TenantId, LastActivityAt) VALUES (1001, 0, NULL);");
+
+            var exception = await Assert.ThrowsAsync<SqlException>(() => db.Database.MigrateAsync());
+            Assert.Equal(51001, exception.Number);
+
+            var tenantTableExists = await db.Database.SqlQueryRaw<int>(
+                "SELECT COUNT(*) AS [Value] FROM sys.tables WHERE name = N'Tenants'")
+                .SingleAsync();
+            Assert.Equal(0, tenantTableExists);
+
+            var tenantMigrationApplied = await db.Database.SqlQueryRaw<int>(
+                "SELECT COUNT(*) AS [Value] FROM dbo.__EFMigrationsHistory WHERE MigrationId = N'20261223145926_AddTenantManagement'")
+                .SingleAsync();
+            Assert.Equal(0, tenantMigrationApplied);
+        }
+        finally
+        {
+            if (databaseCreated)
+            {
+                await using var master = new SqlConnection(masterBuilder.ConnectionString);
+                await master.OpenAsync();
+                await using var drop = master.CreateCommand();
+                drop.CommandText = $"ALTER DATABASE [{databaseName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{databaseName}];";
+                await drop.ExecuteNonQueryAsync();
+            }
+        }
+    }
+    [SqlServerFact]
     public async Task MigrateAsync_PreservesAllLegacyTenants_AndCreatesExpectedSchema()
     {
         var baseConnectionString = Environment.GetEnvironmentVariable("CRM_TEST_CONNECTION_STRING")

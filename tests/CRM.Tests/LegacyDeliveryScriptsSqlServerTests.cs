@@ -11,6 +11,24 @@ namespace CRM.Tests;
 public sealed class LegacyDeliveryScriptsSqlServerTests
 {
     [SqlServerFact]
+    public async Task DevSeedScript_IsIdempotentAndCreatesContactForTheDevelopmentTenant()
+    {
+        await using var database = await TemporaryDatabase.CreateAsync();
+
+        await database.ExecuteDevSeedAsync();
+        await database.ExecuteDevSeedAsync();
+
+        await using var verify = database.CreateContext();
+        var tenant = await verify.Tenants.IgnoreQueryFilters()
+            .SingleAsync(item => item.Name == "Development Tenant");
+        var contacts = await verify.Contacts.IgnoreQueryFilters()
+            .Where(contact => contact.TenantId == tenant.TenantId)
+            .ToListAsync();
+
+        Assert.Single(contacts);
+        Assert.True(contacts[0].Id > 0);
+    }
+    [SqlServerFact]
     public async Task BackfillAndResolveScripts_AreResumableIdempotentAndRequireExplicitReview()
     {
         await using var database = await TemporaryDatabase.CreateAsync();
@@ -293,6 +311,12 @@ public sealed class LegacyDeliveryScriptsSqlServerTests
             }
         }
 
+        public async Task ExecuteDevSeedAsync()
+        {
+            var script = await File.ReadAllTextAsync(Path.Combine(
+                AppContext.BaseDirectory, "Scripts", "dev-seed.sql"));
+            await ExecuteSqlAsync(script);
+        }
         public async Task ExecuteBackfillAsync(Guid runId)
         {
             var script = await File.ReadAllTextAsync(Path.Combine(

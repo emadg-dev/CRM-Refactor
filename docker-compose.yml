@@ -30,6 +30,7 @@ services:
       SA_PASSWORD: ${SA_PASSWORD:?Set SA_PASSWORD in the root .env file}
     volumes:
       - ./database/docker/init:/scripts:ro
+      - ./database/scripts:/dev-scripts:ro
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
@@ -117,6 +118,8 @@ services:
       WebhookDelivery__RetryBaseDelaySeconds: 60
       WebhookDelivery__PollingIntervalSeconds: 2
       WebhookDelivery__BatchSize: 50
+      NotificationRetry__PollingIntervalSeconds: 5
+      NotificationRetry__BatchSize: 50
     entrypoint: ["dotnet", "/app/worker/CRM.Worker.dll"]
     restart: unless-stopped
 

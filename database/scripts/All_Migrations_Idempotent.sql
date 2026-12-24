@@ -1,4 +1,4 @@
-﻿IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL
+IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL
 BEGIN
     CREATE TABLE [__EFMigrationsHistory] (
         [MigrationId] nvarchar(150) NOT NULL,
@@ -132,14 +132,6 @@ IF NOT EXISTS (
     WHERE [MigrationId] = N'20261223115634_ExpandActivityDeliveryOutbox'
 )
 BEGIN
-    EXEC(N'CREATE UNIQUE INDEX [UX_crmActivity_TenantId_RequestKey] ON [crmActivity] ([TenantId], [RequestKey]) WHERE [RequestKey] IS NOT NULL');
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223115634_ExpandActivityDeliveryOutbox'
-)
-BEGIN
     CREATE UNIQUE INDEX [IX_Notification_ActivityId] ON [Notification] ([ActivityId]);
 END;
 
@@ -185,7 +177,13 @@ IF NOT EXISTS (
     WHERE [MigrationId] = N'20261223140553_MakeRequestKeyCaseSensitive'
 )
 BEGIN
-    DROP INDEX [UX_crmActivity_TenantId_RequestKey] ON [crmActivity];
+    IF EXISTS
+    (
+        SELECT 1 FROM sys.indexes
+        WHERE object_id = OBJECT_ID(N'dbo.crmActivity')
+          AND name = N'UX_crmActivity_TenantId_RequestKey'
+    )
+        DROP INDEX [UX_crmActivity_TenantId_RequestKey] ON [dbo].[crmActivity];
 END;
 
 IF NOT EXISTS (
@@ -193,21 +191,9 @@ IF NOT EXISTS (
     WHERE [MigrationId] = N'20261223140553_MakeRequestKeyCaseSensitive'
 )
 BEGIN
-    DECLARE @var nvarchar(max);
-    SELECT @var = QUOTENAME([d].[name])
-    FROM [sys].[default_constraints] [d]
-    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
-    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[crmActivity]') AND [c].[name] = N'RequestKey');
-    IF @var IS NOT NULL EXEC(N'ALTER TABLE [crmActivity] DROP CONSTRAINT ' + @var + ';');
-    ALTER TABLE [crmActivity] ALTER COLUMN [RequestKey] nvarchar(200) COLLATE Latin1_General_100_BIN2 NULL;
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223140553_MakeRequestKeyCaseSensitive'
-)
-BEGIN
-    EXEC(N'CREATE UNIQUE INDEX [UX_crmActivity_TenantId_RequestKey] ON [crmActivity] ([TenantId], [RequestKey]) WHERE [RequestKey] IS NOT NULL');
+    ALTER TABLE [dbo].[crmActivity]
+        ALTER COLUMN [RequestKey] NVARCHAR(200)
+        COLLATE Latin1_General_100_BIN2 NULL;
 END;
 
 IF NOT EXISTS (
@@ -250,61 +236,45 @@ BEGIN
             SELECT TenantId FROM dbo.cntContact
             UNION
             SELECT TenantId FROM dbo.crmActivity
-        ) AS existingTenants
-        WHERE existingTenants.TenantId = 1
-    )
-    AND NOT EXISTS (SELECT 1 FROM dbo.Tenants WHERE TenantId = 1)
-    BEGIN
-        IF EXISTS
-        (
-            SELECT 1
-            FROM
-            (
-                SELECT TenantId FROM dbo.cntContact
-                UNION
-                SELECT TenantId FROM dbo.crmActivity
-            ) AS existingTenants
-            WHERE existingTenants.TenantId <> 1
-        )
-        BEGIN
-            THROW 51001,
-                'Tenant migration blocked: legacy rows reference more than TenantId=1. Reconcile all legacy TenantIds explicitly before retrying.',
-                1;
-        END;
-
-        SET IDENTITY_INSERT dbo.Tenants ON;
-
-        INSERT INTO dbo.Tenants (TenantId, Name, IsActive)
-        VALUES (1, N'Legacy Organization', 1);
-
-        SET IDENTITY_INSERT dbo.Tenants OFF;
-    END;
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223145926_AddTenantManagement'
-)
-BEGIN
-    IF EXISTS
-    (
-        SELECT 1
-        FROM dbo.cntContact AS contact
-        LEFT JOIN dbo.Tenants AS tenant ON tenant.TenantId = contact.TenantId
-        WHERE tenant.TenantId IS NULL
-    )
-    OR EXISTS
-    (
-        SELECT 1
-        FROM dbo.crmActivity AS activity
-        LEFT JOIN dbo.Tenants AS tenant ON tenant.TenantId = activity.TenantId
-        WHERE tenant.TenantId IS NULL
+        ) AS legacyTenants
+        WHERE TenantId <= 0
     )
     BEGIN
-        THROW 51000,
-            'Tenant migration blocked: existing Contacts or Activities reference TenantIds that do not exist in dbo.Tenants. Register or reconcile those Tenants explicitly before retrying.',
+        THROW 51001,
+            'Tenant migration blocked: legacy rows contain a non-positive TenantId. Correct those rows before retrying.',
             1;
     END;
+
+    SET IDENTITY_INSERT dbo.Tenants ON;
+
+    BEGIN TRY
+        INSERT INTO dbo.Tenants (TenantId, Name, IsActive)
+        SELECT
+            legacyTenants.TenantId,
+            CASE
+                WHEN legacyTenants.TenantId = 1 THEN N'Legacy Organization'
+                ELSE CONCAT(N'Legacy Tenant ', legacyTenants.TenantId)
+            END,
+            1
+        FROM
+        (
+            SELECT TenantId FROM dbo.cntContact
+            UNION
+            SELECT TenantId FROM dbo.crmActivity
+        ) AS legacyTenants
+        WHERE NOT EXISTS
+        (
+            SELECT 1
+            FROM dbo.Tenants AS tenant
+            WHERE tenant.TenantId = legacyTenants.TenantId
+        );
+    END TRY
+    BEGIN CATCH
+        SET IDENTITY_INSERT dbo.Tenants OFF;
+        THROW;
+    END CATCH;
+
+    SET IDENTITY_INSERT dbo.Tenants OFF;
 END;
 
 IF NOT EXISTS (
@@ -312,23 +282,13 @@ IF NOT EXISTS (
     WHERE [MigrationId] = N'20261223145926_AddTenantManagement'
 )
 BEGIN
-    CREATE INDEX [IX_cntContact_TenantId] ON [cntContact] ([TenantId]);
-END;
+    ALTER TABLE [dbo].[cntContact] WITH NOCHECK
+        ADD CONSTRAINT [FK_cntContact_Tenants_TenantId]
+        FOREIGN KEY ([TenantId]) REFERENCES [dbo].[Tenants] ([TenantId]);
 
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223145926_AddTenantManagement'
-)
-BEGIN
-    ALTER TABLE [cntContact] ADD CONSTRAINT [FK_cntContact_Tenants_TenantId] FOREIGN KEY ([TenantId]) REFERENCES [Tenants] ([TenantId]);
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223145926_AddTenantManagement'
-)
-BEGIN
-    ALTER TABLE [crmActivity] ADD CONSTRAINT [FK_crmActivity_Tenants_TenantId] FOREIGN KEY ([TenantId]) REFERENCES [Tenants] ([TenantId]);
+    ALTER TABLE [dbo].[crmActivity] WITH NOCHECK
+        ADD CONSTRAINT [FK_crmActivity_Tenants_TenantId]
+        FOREIGN KEY ([TenantId]) REFERENCES [dbo].[Tenants] ([TenantId]);
 END;
 
 IF NOT EXISTS (
@@ -338,117 +298,6 @@ IF NOT EXISTS (
 BEGIN
     INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
     VALUES (N'20261223145926_AddTenantManagement', N'10.0.16');
-END;
-
-COMMIT;
-GO
-
-BEGIN TRANSACTION;
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223153158_AddTenantScopedQueryIsolationAndContactConstraint'
-)
-BEGIN
-    ALTER TABLE [cntContact] ADD CONSTRAINT [AK_cntContact_Id_TenantId] UNIQUE ([Id], [TenantId]);
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223153158_AddTenantScopedQueryIsolationAndContactConstraint'
-)
-BEGIN
-    CREATE INDEX [IX_crmActivity_ContactId_TenantId] ON [crmActivity] ([ContactId], [TenantId]);
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223153158_AddTenantScopedQueryIsolationAndContactConstraint'
-)
-BEGIN
-    IF EXISTS
-    (
-        SELECT 1
-        FROM dbo.crmActivity AS activity
-        LEFT JOIN dbo.cntContact AS contact
-            ON contact.Id = activity.ContactId
-           AND contact.TenantId = activity.TenantId
-        WHERE contact.Id IS NULL
-    )
-    BEGIN
-        THROW 51002,
-            'Tenant isolation migration blocked: one or more Activities reference a missing Contact or a Contact from another Tenant.',
-            1;
-    END;
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223153158_AddTenantScopedQueryIsolationAndContactConstraint'
-)
-BEGIN
-    ALTER TABLE [crmActivity] ADD CONSTRAINT [FK_crmActivity_cntContact_ContactId_TenantId] FOREIGN KEY ([ContactId], [TenantId]) REFERENCES [cntContact] ([Id], [TenantId]);
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223153158_AddTenantScopedQueryIsolationAndContactConstraint'
-)
-BEGIN
-    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261223153158_AddTenantScopedQueryIsolationAndContactConstraint', N'10.0.16');
-END;
-
-COMMIT;
-GO
-
-BEGIN TRANSACTION;
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223154041_RemoveCompositeTenantContactForeignKey'
-)
-BEGIN
-    ALTER TABLE [crmActivity] DROP CONSTRAINT [FK_crmActivity_cntContact_ContactId_TenantId];
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223154041_RemoveCompositeTenantContactForeignKey'
-)
-BEGIN
-    DROP INDEX [IX_crmActivity_ContactId_TenantId] ON [crmActivity];
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223154041_RemoveCompositeTenantContactForeignKey'
-)
-BEGIN
-    ALTER TABLE [cntContact] DROP CONSTRAINT [AK_cntContact_Id_TenantId];
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223154041_RemoveCompositeTenantContactForeignKey'
-)
-BEGIN
-    CREATE INDEX [IX_crmActivity_ContactId] ON [crmActivity] ([ContactId]);
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223154041_RemoveCompositeTenantContactForeignKey'
-)
-BEGIN
-    ALTER TABLE [crmActivity] ADD CONSTRAINT [FK_crmActivity_cntContact_ContactId] FOREIGN KEY ([ContactId]) REFERENCES [cntContact] ([Id]);
-END;
-
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261223154041_RemoveCompositeTenantContactForeignKey'
-)
-BEGIN
-    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261223154041_RemoveCompositeTenantContactForeignKey', N'10.0.16');
 END;
 
 COMMIT;
@@ -508,3 +357,81 @@ END;
 COMMIT;
 GO
 
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261224130000_AddOnlineIndexes'
+)
+BEGIN
+    IF NOT EXISTS
+    (
+        SELECT 1 FROM sys.indexes
+        WHERE object_id = OBJECT_ID(N'dbo.cntContact')
+          AND name = N'IX_cntContact_TenantId'
+    )
+    BEGIN
+        CREATE NONCLUSTERED INDEX [IX_cntContact_TenantId]
+            ON [dbo].[cntContact] ([TenantId])
+            WITH (ONLINE = ON);
+    END;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261224130000_AddOnlineIndexes'
+)
+BEGIN
+    IF NOT EXISTS
+    (
+        SELECT 1 FROM sys.indexes
+        WHERE object_id = OBJECT_ID(N'dbo.crmActivity')
+          AND name = N'UX_crmActivity_TenantId_RequestKey'
+    )
+    BEGIN
+        CREATE UNIQUE NONCLUSTERED INDEX [UX_crmActivity_TenantId_RequestKey]
+            ON [dbo].[crmActivity] ([TenantId], [RequestKey])
+            WHERE [RequestKey] IS NOT NULL
+            WITH (ONLINE = ON);
+    END;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261224130000_AddOnlineIndexes'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261224130000_AddOnlineIndexes', N'10.0.16');
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261224164555_AddNotificationRetryIndex'
+)
+BEGIN
+    IF NOT EXISTS
+    (
+        SELECT 1 FROM sys.indexes
+        WHERE object_id = OBJECT_ID(N'dbo.ActivityDelivery')
+          AND name = N'IX_ActivityDelivery_NotificationDueRetries'
+    )
+    BEGIN
+        CREATE NONCLUSTERED INDEX [IX_ActivityDelivery_NotificationDueRetries]
+            ON [dbo].[ActivityDelivery] ([NextAttemptAt], [ActivityId])
+            WHERE [Channel] = 1 AND [Status] = 0
+            WITH (ONLINE = ON);
+    END;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261224164555_AddNotificationRetryIndex'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261224164555_AddNotificationRetryIndex', N'10.0.16');
+END;
+GO
