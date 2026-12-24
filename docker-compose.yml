@@ -74,5 +74,46 @@ services:
       - "8080:8080"
     restart: unless-stopped
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: crm-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-crm}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-crm-local-password}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - crm_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  worker:
+    image: crm-refactor:latest
+    container_name: crm-worker
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Crm: "Server=sqlserver,1433;Database=Crm;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True;Encrypt=False"
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Port: 5672
+      RabbitMq__VirtualHost: /
+      RabbitMq__Username: ${RABBITMQ_USERNAME:-crm}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-crm-local-password}
+      Outbox__PublishingEnabled: "false"
+      Outbox__CleanupEnabled: "false"
+      Outbox__RetentionPeriodDays: 30
+    entrypoint: ["dotnet", "/app/worker/CRM.Worker.dll"]
+    restart: unless-stopped
+
 volumes:
   crm_sql_data:
+  crm_rabbitmq_data:
