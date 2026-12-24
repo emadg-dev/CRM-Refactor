@@ -21,8 +21,7 @@ A .NET 10 reference implementation for safely refactoring the legacy CRM Activit
 | `src/CRM.Migrator` | One-shot EF migration runner used by Compose |
 | `tests/CRM.Tests` | Unit, SQL Server and RabbitMQ integration tests |
 | `database/scripts` | Development seed, generated idempotent migration scripts, Backfill and controlled resolution scripts |
-| `docs/adr` | Accepted architecture decisions |
-| `docs/activity-lifecycle` | Detailed Activity and delivery lifecycle notes |
+| `TEST_PLAN.md` | Automated coverage, local acceptance evidence and migration rehearsal results |
 
 ## Prerequisites
 
@@ -115,7 +114,8 @@ Infrastructure-dependent tests are skipped when their required test connection v
 - The Tenant migration preserves every distinct positive TenantId found in either `dbo.cntContact` or `dbo.crmActivity`. It creates placeholder Tenant records and adds independent single-column foreign keys with `WITH NOCHECK`; those constraints are enabled but untrusted until separately validated. No composite Contact/Tenant foreign key is used.
 - Large indexes are created in separate migrations with `ONLINE = ON`. SQL Server Developer/Enterprise and supported Azure SQL tiers support online index creation; other editions require a planned offline-index window.
 - For Backfill, first inspect and edit `@ApplyChanges`, `@BatchSize` and `@RunId` in `database/scripts/BackfillActivityDeliveries.sql`. The default is dry-run. Use the same RunId to resume an interrupted run. A completed RunId still performs the independent LegacyUnknown-to-Done reconciliation when a legacy flag has since become true. Use a new RunId when a fresh full scan is needed to discover Activities added after the previous checkpoint.
-- Do not start the new Worker until all legacy delivery dispatchers have stopped. Disabling only Outbox publishing is insufficient because the retry schedulers run independently. Never run old and new dispatchers concurrently. Keep legacy flags until reconciliation is reviewed and signed off.
+- Before the final Backfill, drain and stop every legacy API writer as well as every legacy delivery dispatcher, then wait for in-flight transactions to finish. Stopping only the dispatcher is insufficient: an old API instance can still create a legacy Activity after the final scan.
+- Keep the new Worker stopped until the final Backfill and LegacyUnknown review are complete. Disabling only Outbox publishing is insufficient because the retry schedulers run independently. Never run old and new dispatchers concurrently. Keep legacy flags until reconciliation is reviewed and signed off.
 - `database/scripts/ResolveLegacyActivityDeliveries.sql` is for explicitly reviewed MarkDone or Resend decisions only. LegacyUnknown is never resent automatically.
 
 ## Runtime behavior
@@ -135,4 +135,4 @@ Infrastructure-dependent tests are skipped when their required test connection v
 - The Tenant foreign keys added with `WITH NOCHECK` require a separately planned trust-validation operation after legacy data has been verified.
 - No production database has been migrated or used for the integration test results in this repository.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md), [TEST_PLAN.md](TEST_PLAN.md), [IMPLEMENTATION_CHECKLIST.md](IMPLEMENTATION_CHECKLIST.md), the [ADRs](docs/adr/README.md), and the [Activity lifecycle notes](docs/activity-lifecycle/01-activity-lifecycle-overview.md) for further detail.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the architecture decisions and [TEST_PLAN.md](TEST_PLAN.md) for the automated coverage, acceptance evidence and legacy migration rehearsal results.

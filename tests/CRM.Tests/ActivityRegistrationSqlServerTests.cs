@@ -2,6 +2,7 @@ using CRM.Api.Features.Activities;
 using CRM.Core.Entities;
 using CRM.Infrastructure;
 using CRM.Infrastructure.Tenancy;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CRM.Tests;
@@ -74,6 +75,62 @@ public sealed class ActivityRegistrationSqlServerTests
         {
             await CleanupTenantAsync(options, first.TenantId);
             await CleanupTenantAsync(options, second.TenantId);
+        }
+    }
+
+    [SqlServerFact]
+    public async Task RegisterAsync_RollsBackActivityContactDeliveryAndOutboxWhenOutboxInsertFails()
+    {
+        var options = CreateOptions();
+        var originalLastActivityAt = DateTime.UtcNow.AddDays(-3);
+        var (tenantId, contactId) = await CreateTenantAndContactAsync(options, originalLastActivityAt);
+        const string constraintName = "CK_Test_RejectActivityOutboxInsert";
+
+        try
+        {
+            await using (var setup = new CrmDbContext(options))
+            {
+                await setup.Database.ExecuteSqlRawAsync($"""
+                    ALTER TABLE dbo.OutboxMessage WITH NOCHECK
+                    ADD CONSTRAINT {constraintName} CHECK (1 = 0);
+                    """);
+            }
+
+            var tenantContext = new MutableTenantContext(tenantId);
+            await using (var db = new CrmDbContext(options, tenantContext))
+            {
+                var service = new ActivityRegistrationService(db, tenantContext);
+
+                var exception = await Assert.ThrowsAsync<DbUpdateException>(() =>
+                    service.RegisterAsync(
+                        contactId,
+                        "Rollback verification",
+                        "rollback-request-key",
+                        CancellationToken.None));
+
+                Assert.IsType<SqlException>(exception.GetBaseException());
+                Assert.Equal(547, ((SqlException)exception.GetBaseException()).Number);
+            }
+
+            await using (var verify = new CrmDbContext(options, new MutableTenantContext(tenantId)))
+            {
+                Assert.Empty(await verify.Activities.AsNoTracking().ToListAsync());
+                Assert.Empty(await verify.ActivityDeliveries.AsNoTracking().ToListAsync());
+                Assert.Empty(await verify.OutboxMessages.AsNoTracking().ToListAsync());
+
+                var contact = await verify.Contacts.AsNoTracking().SingleAsync(x => x.Id == contactId);
+                Assert.Equal(originalLastActivityAt, contact.LastActivityAt);
+            }
+        }
+        finally
+        {
+            await using (var cleanup = new CrmDbContext(options))
+            {
+                await cleanup.Database.ExecuteSqlRawAsync(
+                    $"IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'{constraintName}') ALTER TABLE dbo.OutboxMessage DROP CONSTRAINT {constraintName};");
+            }
+
+            await CleanupTenantAsync(options, tenantId);
         }
     }
 
